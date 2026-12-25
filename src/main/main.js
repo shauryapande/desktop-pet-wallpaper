@@ -63,7 +63,8 @@ function loadConfig() {
 
   const defaultSettings = {
     scale: 1.0,
-    perchOnWindows: true,
+    perchOnWindows: false,
+    desktopOnly: true,
     showBenchMarkers: false,
     showClimbStructures: false,
     soundEnabled: true,
@@ -79,7 +80,9 @@ function loadConfig() {
           ? Math.max(0.65, Math.min(1.6, saved.scale))
           : 1.0,
       perchOnWindows:
-        typeof saved.perchOnWindows === 'boolean' ? saved.perchOnWindows : true,
+        typeof saved.perchOnWindows === 'boolean' ? saved.perchOnWindows : false,
+      desktopOnly:
+        typeof saved.desktopOnly === 'boolean' ? saved.desktopOnly : true,
       showBenchMarkers:
         typeof saved.showBenchMarkers === 'boolean'
           ? saved.showBenchMarkers
@@ -175,6 +178,40 @@ function createTrayIcon() {
   return nativeImage.createFromDataURL(dataUrl);
 }
 
+function getOverlayHwndBigInt() {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return null;
+  const buf = overlayWindow.getNativeWindowHandle();
+  if (buf.length >= 8) return buf.readBigUInt64LE(0).toString();
+  if (buf.length >= 4) return String(buf.readUInt32LE(0));
+  return null;
+}
+
+function sendOverlayToBottom() {
+  if (!overlayWindow || overlayWindow.isDestroyed() || !settings || !settings.desktopOnly) return;
+  overlayWindow.setAlwaysOnTop(false);
+  if (process.platform !== 'win32') return;
+  const hwnd = getOverlayHwndBigInt();
+  if (!hwnd) return;
+  ensureScannerProcess();
+  if (scannerProc && !scannerProc.killed && scannerProc.stdin.writable) {
+    try {
+      scannerProc.stdin.write(`BOTTOM ${hwnd}\n`);
+    } catch {
+      // ignore
+    }
+  }
+}
+
+function applyDesktopOnlyMode() {
+  if (!overlayWindow || overlayWindow.isDestroyed()) return;
+  if (settings.desktopOnly) {
+    overlayWindow.setAlwaysOnTop(false);
+    sendOverlayToBottom();
+  } else {
+    overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+  }
+}
+
 function buildContextMenu() {
   return Menu.buildFromTemplate([
     { label: 'Walking Girl — Desktop Pet', enabled: false },
@@ -187,6 +224,17 @@ function buildContextMenu() {
     { label: 'Sit on a Wallpaper Bench', click: () => sendCommand('sit-bench') },
     { label: 'Walk Around', click: () => sendCommand('walk') },
     { type: 'separator' },
+    {
+      label: 'Stay on Desktop Only (Behind Apps)',
+      type: 'checkbox',
+      checked: settings.desktopOnly,
+      click: (item) => {
+        settings.desktopOnly = item.checked;
+        applyDesktopOnlyMode();
+        persistSettings();
+        broadcastState();
+      },
+    },
     {
       label: 'Perch on Open Windows',
       type: 'checkbox',
@@ -260,7 +308,7 @@ function createOverlayWindow() {
     height: wa.height,
     transparent: true,
     frame: false,
-    alwaysOnTop: true,
+    alwaysOnTop: !settings.desktopOnly,
     skipTaskbar: true,
     resizable: false,
     movable: false,
@@ -275,12 +323,16 @@ function createOverlayWindow() {
     },
   });
 
-  overlayWindow.setAlwaysOnTop(true, 'screen-saver');
   overlayWindow.setIgnoreMouseEvents(true, { forward: true });
   overlayWindow.loadFile(path.join(REPO_ROOT, 'src', 'renderer', 'index.html'));
 
   overlayWindow.once('ready-to-show', () => {
     overlayWindow.showInactive();
+    applyDesktopOnlyMode();
+  });
+
+  overlayWindow.on('focus', () => {
+    if (settings.desktopOnly) sendOverlayToBottom();
   });
 
   overlayWindow.on('closed', () => {
@@ -419,6 +471,9 @@ function stopScannerProcess() {
 }
 
 function scanOpenWindows() {
+  if (settings && settings.desktopOnly) {
+    sendOverlayToBottom();
+  }
   if (scannerPaused || scanInFlight || !settings || !settings.perchOnWindows || process.platform !== 'win32') {
     return;
   }
@@ -456,6 +511,10 @@ function registerIpc() {
         } else {
           scanOpenWindows();
         }
+      }
+      if (typeof patch.desktopOnly === 'boolean') {
+        settings.desktopOnly = patch.desktopOnly;
+        applyDesktopOnlyMode();
       }
       if (typeof patch.showBenchMarkers === 'boolean') {
         settings.showBenchMarkers = patch.showBenchMarkers;

@@ -321,6 +321,7 @@
         facing: snap.facing,
         state: snap.state,
         climbStyle: snap.climbStyle,
+        facingAway: snap.state === 'climb' && snap.climbEndY < snap.climbStartY,
         time: now / 1000,
         expression: snap.expression,
         isBlinking: snap.isBlinking,

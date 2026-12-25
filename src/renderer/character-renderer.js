@@ -96,6 +96,7 @@
 
     const isWalking = state === 'walk';
     const isClimbing = state === 'climb';
+    const isClimbingBackView = isClimbing && Boolean(options.facingAway !== false);
     const isFlying = state === 'fly';
     const climbStyle = options.climbStyle || 'ladder';
     const isSitting = state === 'sit';
@@ -103,8 +104,11 @@
     const isDragged = state === 'dragged';
 
     const speedFreq = options.fleeing ? 12.5 : 8.2;
-    const walkCycle = isWalking || isClimbing ? Math.sin(time * speedFreq) : 0;
-    const breathe = isSitting ? Math.sin(time * 2.2) * 1.4 : Math.sin(time * 2.6) * 1.6;
+    const isLadderClimb = isClimbing && climbStyle === 'ladder';
+    const isStairsClimb = isClimbing && climbStyle === 'stairs';
+    const walkCycle = isWalking || isLadderClimb ? Math.sin(time * speedFreq) : 0;
+    const stepCycle = isStairsClimb ? Math.sin(time * 7.2) : 0;
+    const breathe = isSitting ? Math.sin(time * 2.2) * 1.1 : Math.sin(time * 2.6) * 1.6;
     const bob = isWalking ? -Math.abs(Math.sin(time * speedFreq)) * 3.8 : isFlying ? Math.sin(time * 6) * 3.5 : breathe * 0.5;
     const hairSway = isFlying
       ? -12 + Math.sin(time * 9) * 5
@@ -124,9 +128,9 @@
     // Subtle soft ground shadow when grounded (fades when flying!)
     if (!isDragged && !isFlying) {
       ctx.save();
-      ctx.fillStyle = 'rgba(55, 35, 22, 0.16)';
+      ctx.fillStyle = isSitting ? 'rgba(55, 35, 22, 0.22)' : 'rgba(55, 35, 22, 0.16)';
       ctx.beginPath();
-      ctx.ellipse(0, isSitting ? -4 : -2, isSitting ? 28 : 22, 5.5, 0, 0, Math.PI * 2);
+      ctx.ellipse(0, isSitting ? -2 : -2, isSitting ? 31 : 22, isSitting ? 7.5 : 5.5, 0, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
     }
@@ -140,8 +144,9 @@
     // Flip horizontally to face movement direction
     ctx.scale(facing, 1);
 
-    // Shift origin vertically so y=0 is bottom of feet when standing
-    const torsoBaseY = (isSitting ? -36 : -44) + bob;
+    // Shift origin vertically so y=0 is bottom of feet when standing;
+    // when sitting, drop her hips unmistakably low onto the seat!
+    const torsoBaseY = (isSitting ? -26 : -44) + bob;
 
     // ---------------------------------------------------------
     // 1. HAIR BACK (long flowing chestnut locks)
@@ -230,33 +235,45 @@
     }
 
     if (isSitting) {
-      // Legs bent forward/dangling casually over window edge or bench!
-      const legKick = Math.sin(time * 2.5) * 2;
-      // Back leg
-      roundRect(ctx, -14, torsoBaseY + 18, 13, 18, 6);
+      // Unmistakable seated pose: hips flat on surface, knees bent forward/outward,
+      // cozy dangling/tucked boots clearly bent horizontally!
+      const legKick = Math.sin(time * 2.2) * 1.5;
+
+      // Back thigh extending forward horizontally
+      roundRect(ctx, -4, torsoBaseY + 14, 24, 11, 5.5);
       fillStroke(ctx, bottomItem.id === 'pleated_skirt' ? SKIN_SHADE : botDark, 2.0);
-      drawShoe(-7, torsoBaseY + 34 + legKick * 0.4, 0.25);
+      // Back calf angled down/forward
+      roundRect(ctx, 13, torsoBaseY + 19, 10, 14, 5);
+      fillStroke(ctx, bottomItem.id === 'pleated_skirt' ? SKIN_SHADE : botDark, 2.0);
+      drawShoe(20, torsoBaseY + 32 + legKick * 0.35, 0.28);
 
-      // Front leg
-      roundRect(ctx, 2, torsoBaseY + 18, 13, 19, 6);
+      // Front thigh extending forward clearly
+      roundRect(ctx, -8, torsoBaseY + 16, 26, 12, 6);
+      fillStroke(ctx, bottomItem.id === 'pleated_skirt' ? SKIN : botColor, 2.1);
+      // Front calf bent slightly down
+      roundRect(ctx, 10, torsoBaseY + 21, 11, 14, 5);
       fillStroke(ctx, bottomItem.id === 'pleated_skirt' ? SKIN : botColor, 2.0);
-      drawShoe(10, torsoBaseY + 35 - legKick * 0.4, 0.15);
+      drawShoe(16, torsoBaseY + 34 - legKick * 0.35, 0.18);
 
-      // Sitting skirt/pants hip drape
+      // Seated skirt / cozy hip drape fanning wide across lap
       if (bottomItem.id === 'pleated_skirt') {
         ctx.beginPath();
-        ctx.moveTo(-19, torsoBaseY + 14);
-        ctx.lineTo(19, torsoBaseY + 14);
-        ctx.lineTo(24, torsoBaseY + 26);
-        ctx.lineTo(-24, torsoBaseY + 26);
+        ctx.moveTo(-20, torsoBaseY + 10);
+        ctx.lineTo(18, torsoBaseY + 10);
+        ctx.lineTo(25, torsoBaseY + 23);
+        ctx.lineTo(-22, torsoBaseY + 23);
         ctx.closePath();
         fillStroke(ctx, botColor, 2.1);
       } else {
-        roundRect(ctx, -17, torsoBaseY + 14, 34, 12, 6);
+        roundRect(ctx, -20, torsoBaseY + 11, 36, 13, 6.5);
         fillStroke(ctx, botColor, 2.0);
       }
     } else {
-      const legSwing = isDragged ? Math.sin(time * 5) * 0.18 : walkCycle * 0.45;
+      const legSwing = isDragged
+        ? Math.sin(time * 5) * 0.18
+        : isStairsClimb
+          ? stepCycle * 0.5
+          : walkCycle * 0.45;
       const legBaseY = torsoBaseY + 18;
 
       // Back leg
@@ -342,28 +359,34 @@
       ctx.restore();
     }
 
+    // On home staircase steps: keep arms relaxed & nearly still at her sides!
+    // On rung ladder: alternating hands reach up & grip the rungs.
     const backArmAngle = isDisturbed
       ? 0.9
       : isFlying
         ? 1.15 + Math.sin(time * 9) * 0.22
-        : isClimbing && climbStyle === 'ladder'
+        : isLadderClimb
           ? -2.3 + walkCycle * 0.55
-          : isSitting
-            ? 0.35
-            : isDragged
-              ? -0.9
-              : 0.2 - walkCycle * 0.48;
+          : isStairsClimb
+            ? 0.12
+            : isSitting
+              ? 0.55
+              : isDragged
+                ? -0.9
+                : 0.2 - walkCycle * 0.48;
     const frontArmAngle = isDisturbed
       ? -0.9
       : isFlying
         ? -1.15 - Math.sin(time * 9) * 0.22
-        : isClimbing && climbStyle === 'ladder'
+        : isLadderClimb
           ? -2.3 - walkCycle * 0.55
-          : isSitting
-            ? -0.35
-            : isDragged
-              ? 0.9
-              : -0.2 + walkCycle * 0.48;
+          : isStairsClimb
+            ? -0.12
+            : isSitting
+              ? -0.5
+              : isDragged
+                ? 0.9
+                : -0.2 + walkCycle * 0.48;
 
     // Back arm behind torso unless crossed in disturbed pose
     if (!isDisturbed) {
@@ -465,7 +488,7 @@
     }
 
     // ---------------------------------------------------------
-    // 4. HEAD & EXPRESSIONS
+    // 4. HEAD & EXPRESSIONS (back-facing while climbing up!)
     // ---------------------------------------------------------
     const headY = torsoBaseY - 38;
 
@@ -479,120 +502,155 @@
     ctx.fill();
     ctx.stroke();
 
-    // Soft round chibi face
-    ctx.beginPath();
-    ctx.ellipse(0, headY, 24.5, 22.5, 0, 0, Math.PI * 2);
-    fillStroke(ctx, SKIN, 2.3);
+    if (isClimbingBackView) {
+      // Back of her head: full flowing chestnut hair, NO face facing the screen!
+      ctx.beginPath();
+      ctx.ellipse(0, headY, 25.5, 24, 0, 0, Math.PI * 2);
+      fillStroke(ctx, HAIR_BASE, 2.3);
 
-    // Subtle rosy cheeks
-    ctx.fillStyle = BLUSH;
-    ctx.beginPath();
-    ctx.ellipse(-13.5, headY + 8, 5, 2.8, 0, 0, Math.PI * 2);
-    ctx.ellipse(13.5, headY + 8, 5, 2.8, 0, 0, Math.PI * 2);
-    ctx.fill();
+      // Soft lower flowing locks across the back of her shoulders/head
+      ctx.beginPath();
+      ctx.moveTo(-24, headY + 6);
+      ctx.quadraticCurveTo(-28 + hairSway * 0.4, headY + 26, -18 + hairSway * 0.5, torsoBaseY + 14);
+      ctx.quadraticCurveTo(-6 + hairSway * 0.3, torsoBaseY + 19, 0 + hairSway * 0.2, torsoBaseY + 12);
+      ctx.quadraticCurveTo(8 + hairSway * 0.3, torsoBaseY + 19, 20 + hairSway * 0.5, torsoBaseY + 14);
+      ctx.quadraticCurveTo(28 + hairSway * 0.4, headY + 24, 24, headY + 6);
+      ctx.closePath();
+      fillStroke(ctx, HAIR_BASE, 2.1);
 
-    // Eyes
-    const drawEye = (ex) => {
-      if (isBlinking || expression === 'sleepy') {
-        ctx.strokeStyle = OUTLINE;
-        ctx.lineWidth = 2.4;
-        ctx.lineCap = 'round';
+      // Glossy top hair sheen
+      ctx.strokeStyle = HAIR_LIGHT;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      ctx.arc(0, headY - 6, 17, Math.PI * 1.18, Math.PI * 1.82);
+      ctx.stroke();
+
+      // Subtle vertical strand lines so it reads clearly as the back of her hair
+      ctx.strokeStyle = HAIR_DARK;
+      ctx.lineWidth = 1.5;
+      for (const hx of [-11, -3, 6, 13]) {
         ctx.beginPath();
-        if (expression === 'sleepy') {
-          ctx.moveTo(ex - 4.8, headY + 2.5);
-          ctx.quadraticCurveTo(ex, headY + 5.8, ex + 4.8, headY + 2.5);
-        } else {
-          ctx.moveTo(ex - 4.5, headY + 2);
-          ctx.lineTo(ex + 4.5, headY + 2);
-        }
+        ctx.moveTo(hx, headY + 8);
+        ctx.quadraticCurveTo(hx + hairSway * 0.2, headY + 24, hx + hairSway * 0.35, torsoBaseY + 10);
         ctx.stroke();
-        return;
+      }
+    } else {
+      // Soft round chibi face
+      ctx.beginPath();
+      ctx.ellipse(0, headY, 24.5, 22.5, 0, 0, Math.PI * 2);
+      fillStroke(ctx, SKIN, 2.3);
+
+      // Subtle rosy cheeks
+      ctx.fillStyle = BLUSH;
+      ctx.beginPath();
+      ctx.ellipse(-13.5, headY + 8, 5, 2.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(13.5, headY + 8, 5, 2.8, 0, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Eyes
+      const drawEye = (ex) => {
+        if (isBlinking || expression === 'sleepy') {
+          ctx.strokeStyle = OUTLINE;
+          ctx.lineWidth = 2.4;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          if (expression === 'sleepy') {
+            ctx.moveTo(ex - 4.8, headY + 2.5);
+            ctx.quadraticCurveTo(ex, headY + 5.8, ex + 4.8, headY + 2.5);
+          } else {
+            ctx.moveTo(ex - 4.5, headY + 2);
+            ctx.lineTo(ex + 4.5, headY + 2);
+          }
+          ctx.stroke();
+          return;
+        }
+
+        ctx.fillStyle = '#3B281E';
+        ctx.beginPath();
+        ctx.ellipse(ex, headY + 1.5, 4.3, 5.1, 0, 0, Math.PI * 2);
+        ctx.fill();
+        // Warm lower iris tint
+        ctx.fillStyle = '#7A5138';
+        ctx.beginPath();
+        ctx.ellipse(ex, headY + 3.2, 3.2, 2.4, 0, 0, Math.PI);
+        ctx.fill();
+        // Sparkling catchlights
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(ex - 1.5, headY - 0.3, 1.8, 0, Math.PI * 2);
+        ctx.arc(ex + 1.6, headY + 3.3, 0.9, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      drawEye(-9.5);
+      drawEye(10.5);
+
+      // Eyebrows & mouth based on expression
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineCap = 'round';
+      if (expression === 'disturbed_pout') {
+        // Furrowed annoyed brows
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(-14.5, headY - 7.5);
+        ctx.lineTo(-5.5, headY - 4.5);
+        ctx.moveTo(15.5, headY - 7.5);
+        ctx.lineTo(6.5, headY - 4.5);
+        ctx.stroke();
+        // Cute puffed pout mouth
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(0.5, headY + 12.2, 3.2, Math.PI * 1.15, Math.PI * 1.85);
+        ctx.stroke();
+      } else if (expression === 'surprised') {
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.arc(-9.5, headY - 7, 4.2, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.moveTo(6.5, headY - 7);
+        ctx.arc(10.5, headY - 7, 4.2, Math.PI * 1.1, Math.PI * 1.9);
+        ctx.stroke();
+        ctx.fillStyle = '#D9867D';
+        ctx.beginPath();
+        ctx.ellipse(0.5, headY + 11.2, 3.0, 3.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+      } else {
+        // Gentle smile
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.moveTo(-3.2, headY + 10.5);
+        ctx.quadraticCurveTo(0.8, headY + 13.8, 4.8, headY + 10.5);
+        ctx.stroke();
       }
 
-      ctx.fillStyle = '#3B281E';
+      // ---------------------------------------------------------
+      // 5. HAIR FRONT (fluffy bangs + side framing locks)
+      // ---------------------------------------------------------
       ctx.beginPath();
-      ctx.ellipse(ex, headY + 1.5, 4.3, 5.1, 0, 0, Math.PI * 2);
-      ctx.fill();
-      // Warm lower iris tint
-      ctx.fillStyle = '#7A5138';
-      ctx.beginPath();
-      ctx.ellipse(ex, headY + 3.2, 3.2, 2.4, 0, 0, Math.PI);
-      ctx.fill();
-      // Sparkling catchlights
-      ctx.fillStyle = '#FFFFFF';
-      ctx.beginPath();
-      ctx.arc(ex - 1.5, headY - 0.3, 1.8, 0, Math.PI * 2);
-      ctx.arc(ex + 1.6, headY + 3.3, 0.9, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    drawEye(-9.5);
-    drawEye(10.5);
+      ctx.moveTo(-26, headY - 2);
+      ctx.bezierCurveTo(-29, headY - 24, -12, headY - 30, 1, headY - 29);
+      ctx.bezierCurveTo(16, headY - 30, 30, headY - 21, 27, headY + 1);
+      // Side lock right
+      ctx.quadraticCurveTo(25, headY + 13, 19, headY + 10);
+      ctx.quadraticCurveTo(22, headY - 4, 17, headY - 12);
+      // Soft wispy bangs
+      ctx.quadraticCurveTo(13, headY - 3, 9, headY - 11);
+      ctx.quadraticCurveTo(3, headY - 1, -2, headY - 12);
+      ctx.quadraticCurveTo(-8, headY - 2, -13, headY - 11);
+      // Side lock left
+      ctx.quadraticCurveTo(-18, headY - 4, -20, headY + 12);
+      ctx.quadraticCurveTo(-26, headY + 12, -26, headY - 2);
+      ctx.closePath();
+      fillStroke(ctx, HAIR_BASE, 2.3);
 
-    // Eyebrows & mouth based on expression
-    ctx.strokeStyle = OUTLINE;
-    ctx.lineCap = 'round';
-    if (expression === 'disturbed_pout') {
-      // Furrowed annoyed brows
-      ctx.lineWidth = 2.2;
+      // Warm glossy hair highlight arc
+      ctx.strokeStyle = HAIR_LIGHT;
+      ctx.lineWidth = 3.2;
+      ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.moveTo(-14.5, headY - 7.5);
-      ctx.lineTo(-5.5, headY - 4.5);
-      ctx.moveTo(15.5, headY - 7.5);
-      ctx.lineTo(6.5, headY - 4.5);
-      ctx.stroke();
-      // Cute puffed pout mouth
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.arc(0.5, headY + 12.2, 3.2, Math.PI * 1.15, Math.PI * 1.85);
-      ctx.stroke();
-    } else if (expression === 'surprised') {
-      ctx.lineWidth = 2.0;
-      ctx.beginPath();
-      ctx.arc(-9.5, headY - 7, 4.2, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.moveTo(6.5, headY - 7);
-      ctx.arc(10.5, headY - 7, 4.2, Math.PI * 1.1, Math.PI * 1.9);
-      ctx.stroke();
-      ctx.fillStyle = '#D9867D';
-      ctx.beginPath();
-      ctx.ellipse(0.5, headY + 11.2, 3.0, 3.6, 0, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
-    } else {
-      // Gentle smile
-      ctx.lineWidth = 1.9;
-      ctx.beginPath();
-      ctx.moveTo(-3.2, headY + 10.5);
-      ctx.quadraticCurveTo(0.8, headY + 13.8, 4.8, headY + 10.5);
+      ctx.arc(0, headY - 8, 17.5, Math.PI * 1.18, Math.PI * 1.62);
       ctx.stroke();
     }
-
-    // ---------------------------------------------------------
-    // 5. HAIR FRONT (fluffy bangs + side framing locks)
-    // ---------------------------------------------------------
-    ctx.beginPath();
-    ctx.moveTo(-26, headY - 2);
-    ctx.bezierCurveTo(-29, headY - 24, -12, headY - 30, 1, headY - 29);
-    ctx.bezierCurveTo(16, headY - 30, 30, headY - 21, 27, headY + 1);
-    // Side lock right
-    ctx.quadraticCurveTo(25, headY + 13, 19, headY + 10);
-    ctx.quadraticCurveTo(22, headY - 4, 17, headY - 12);
-    // Soft wispy bangs
-    ctx.quadraticCurveTo(13, headY - 3, 9, headY - 11);
-    ctx.quadraticCurveTo(3, headY - 1, -2, headY - 12);
-    ctx.quadraticCurveTo(-8, headY - 2, -13, headY - 11);
-    // Side lock left
-    ctx.quadraticCurveTo(-18, headY - 4, -20, headY + 12);
-    ctx.quadraticCurveTo(-26, headY + 12, -26, headY - 2);
-    ctx.closePath();
-    fillStroke(ctx, HAIR_BASE, 2.3);
-
-    // Warm glossy hair highlight arc
-    ctx.strokeStyle = HAIR_LIGHT;
-    ctx.lineWidth = 3.2;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.arc(0, headY - 8, 17.5, Math.PI * 1.18, Math.PI * 1.62);
-    ctx.stroke();
 
     // ---------------------------------------------------------
     // 6. SCARF / NECK ACCESSORY (modular + color-tinted!)

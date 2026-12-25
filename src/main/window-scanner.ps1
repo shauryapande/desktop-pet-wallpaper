@@ -47,6 +47,9 @@ public class WinScanner {
   [DllImport("user32.dll")]
   public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
 
+  [DllImport("user32.dll")]
+  public static extern bool SetWindowPos(IntPtr hWnd, IntPtr hWndInsertAfter, int X, int Y, int cx, int cy, uint uFlags);
+
   [StructLayout(LayoutKind.Sequential)]
   public struct RECT {
     public int Left;
@@ -62,6 +65,14 @@ public class WinScanner {
     public int top;
     public int right;
     public int bottom;
+  }
+
+  public static void SendToBottom(long hwndVal) {
+    IntPtr HWND_BOTTOM = new IntPtr(1);
+    const uint SWP_NOSIZE = 0x0001;
+    const uint SWP_NOMOVE = 0x0002;
+    const uint SWP_NOACTIVATE = 0x0010;
+    SetWindowPos(new IntPtr(hwndVal), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
   }
 
   public static List<WinInfo> GetTopLevelWindows(int excludePid) {
@@ -131,6 +142,14 @@ function Emit-Windows {
 if ($Server) {
   while ($null -ne ($line = [Console]::In.ReadLine())) {
     if ($line -eq "QUIT") { break }
+    if ($line.StartsWith("BOTTOM ")) {
+      $hwndStr = $line.Substring(7).Trim()
+      [long]$hwndNum = 0
+      if ([long]::TryParse($hwndStr, [ref]$hwndNum) -and $hwndNum -ne 0) {
+        [WinScanner]::SendToBottom($hwndNum)
+      }
+      continue
+    }
     Emit-Windows
   }
 } else {

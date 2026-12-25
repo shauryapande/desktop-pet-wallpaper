@@ -5,6 +5,7 @@
   const slotsContainer = document.getElementById('slots-container');
   const scaleRange = document.getElementById('scale-range');
   const scaleValue = document.getElementById('scale-value');
+  const toggleDesktopOnly = document.getElementById('toggle-desktop-only');
   const toggleWindows = document.getElementById('toggle-windows');
   const toggleBenches = document.getElementById('toggle-benches');
   const toggleSound = document.getElementById('toggle-sound');
@@ -119,6 +120,7 @@
       scaleRange.value = String(settings.scale || 1);
     }
     scaleValue.textContent = `${(settings.scale || 1).toFixed(2)}x`;
+    if (toggleDesktopOnly) toggleDesktopOnly.checked = settings.desktopOnly !== false;
     toggleWindows.checked = Boolean(settings.perchOnWindows);
     toggleBenches.checked = Boolean(settings.showBenchMarkers);
     if (toggleSound) toggleSound.checked = settings.soundEnabled !== false;
@@ -179,6 +181,12 @@
     scaleValue.textContent = `${val.toFixed(2)}x`;
     savePatchDebounced({ scale: val }, false);
   });
+
+  if (toggleDesktopOnly) {
+    toggleDesktopOnly.addEventListener('change', () => {
+      savePatchDebounced({ desktopOnly: toggleDesktopOnly.checked }, true);
+    });
+  }
 
   toggleWindows.addEventListener('change', () => {
     savePatchDebounced({ perchOnWindows: toggleWindows.checked }, true);
@@ -260,6 +268,7 @@
       facing: 1,
       state: renderState,
       climbStyle: renderClimbStyle,
+      facingAway: renderState === 'climb',
       time: now / 1000,
       expression: previewPose === 'disturbed' ? 'disturbed_pout' : 'smile',
       puffFx: previewPose === 'disturbed',
