@@ -22,21 +22,41 @@
   let manifest = state.manifest;
   let settings = state.settings;
   let previewPose = 'walk';
+  const slotElements = new Map();
+  let saveTimer = null;
 
-  async function savePatch(patch) {
-    const next = await api.saveSettings(patch);
-    manifest = next.manifest;
-    settings = next.settings;
-    syncControls();
+  // Crisp HiDPI preview canvas matching CSS 360x200
+  const PREVIEW_W = 360;
+  const PREVIEW_H = 200;
+  function sizePreviewCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    previewCanvas.width = Math.round(PREVIEW_W * dpr);
+    previewCanvas.height = Math.round(PREVIEW_H * dpr);
+    pCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  }
+  sizePreviewCanvas();
+
+  function savePatchDebounced(patch, immediate) {
+    if (saveTimer) clearTimeout(saveTimer);
+    const run = async () => {
+      const next = await api.saveSettings(patch);
+      manifest = next.manifest;
+      settings = next.settings;
+      syncControls();
+    };
+    if (immediate) {
+      run();
+    } else {
+      saveTimer = setTimeout(run, 120);
+    }
   }
 
-  function renderSlots() {
+  function buildSlotsOnce() {
     slotsContainer.innerHTML = '';
+    slotElements.clear();
     const slotNames = Object.keys(manifest.slots || {});
     for (const slot of slotNames) {
       const items = manifest.slots[slot] || [];
-      const current = settings.loadout[slot] || {};
-      const selectedItem = window.WardrobeEngine.findSlotItem(manifest, slot, current.id);
 
       const card = document.createElement('div');
       card.className = 'slot-card';
@@ -54,30 +74,26 @@
         const opt = document.createElement('option');
         opt.value = item.id;
         opt.textContent = item.label;
-        if (item.id === current.id) opt.selected = true;
         select.appendChild(opt);
       }
 
       const colorInput = document.createElement('input');
       colorInput.type = 'color';
       colorInput.dataset.slot = slot;
-      colorInput.disabled = !selectedItem || !selectedItem.tintable;
-      colorInput.value =
-        selectedItem && selectedItem.tintable
-          ? window.WardrobeEngine.normalizeHex(current.color, selectedItem.defaultColor)
-          : '#CCCCCC';
 
-      select.addEventListener('change', async () => {
+      select.addEventListener('change', () => {
         const nextLoadout = window.WardrobeEngine.updateSlot(
           manifest,
           settings.loadout,
           slot,
           { id: select.value }
         );
-        await savePatch({ loadout: nextLoadout });
+        settings.loadout = nextLoadout;
+        syncControls();
+        savePatchDebounced({ loadout: nextLoadout }, true);
       });
 
-      colorInput.addEventListener('input', async () => {
+      colorInput.addEventListener('input', () => {
         const nextLoadout = window.WardrobeEngine.updateSlot(
           manifest,
           settings.loadout,
@@ -85,7 +101,7 @@
           { color: colorInput.value }
         );
         settings.loadout = nextLoadout;
-        await savePatch({ loadout: nextLoadout });
+        savePatchDebounced({ loadout: nextLoadout }, false);
       });
 
       controls.appendChild(select);
@@ -93,18 +109,37 @@
       card.appendChild(label);
       card.appendChild(controls);
       slotsContainer.appendChild(card);
+
+      slotElements.set(slot, { select, colorInput });
     }
   }
 
   function syncControls() {
-    scaleRange.value = String(settings.scale || 1);
+    if (document.activeElement !== scaleRange) {
+      scaleRange.value = String(settings.scale || 1);
+    }
     scaleValue.textContent = `${(settings.scale || 1).toFixed(2)}x`;
     toggleWindows.checked = Boolean(settings.perchOnWindows);
     toggleBenches.checked = Boolean(settings.showBenchMarkers);
     if (toggleSound) toggleSound.checked = settings.soundEnabled !== false;
     if (toggleClimbStructures) toggleClimbStructures.checked = Boolean(settings.showClimbStructures);
     if (toggleStartup) toggleStartup.checked = Boolean(settings.openAtLogin);
-    renderSlots();
+
+    for (const [slot, els] of slotElements.entries()) {
+      const current = (settings.loadout && settings.loadout[slot]) || {};
+      const selectedItem = window.WardrobeEngine.findSlotItem(manifest, slot, current.id);
+      if (document.activeElement !== els.select && current.id) {
+        els.select.value = current.id;
+      }
+      els.colorInput.disabled = !selectedItem || !selectedItem.tintable;
+      const desiredColor =
+        selectedItem && selectedItem.tintable
+          ? window.WardrobeEngine.normalizeHex(current.color, selectedItem.defaultColor)
+          : '#CCCCCC';
+      if (document.activeElement !== els.colorInput) {
+        els.colorInput.value = desiredColor;
+      }
+    }
   }
 
   document.getElementById('pose-tabs').addEventListener('click', (e) => {
@@ -116,14 +151,18 @@
     }
   });
 
-  document.getElementById('btn-randomize').addEventListener('click', async () => {
+  document.getElementById('btn-randomize').addEventListener('click', () => {
     const nextLoadout = window.WardrobeEngine.randomizeLoadout(manifest);
-    await savePatch({ loadout: nextLoadout });
+    settings.loadout = nextLoadout;
+    syncControls();
+    savePatchDebounced({ loadout: nextLoadout }, true);
   });
 
-  document.getElementById('btn-reset').addEventListener('click', async () => {
+  document.getElementById('btn-reset').addEventListener('click', () => {
     const nextLoadout = window.WardrobeEngine.buildDefaultLoadout(manifest);
-    await savePatch({ loadout: nextLoadout });
+    settings.loadout = nextLoadout;
+    syncControls();
+    savePatchDebounced({ loadout: nextLoadout }, true);
   });
 
   document.getElementById('btn-disturb').addEventListener('click', () => {
@@ -136,33 +175,34 @@
 
   scaleRange.addEventListener('input', () => {
     const val = parseFloat(scaleRange.value);
+    settings.scale = val;
     scaleValue.textContent = `${val.toFixed(2)}x`;
-    savePatch({ scale: val });
+    savePatchDebounced({ scale: val }, false);
   });
 
   toggleWindows.addEventListener('change', () => {
-    savePatch({ perchOnWindows: toggleWindows.checked });
+    savePatchDebounced({ perchOnWindows: toggleWindows.checked }, true);
   });
 
   toggleBenches.addEventListener('change', () => {
-    savePatch({ showBenchMarkers: toggleBenches.checked });
+    savePatchDebounced({ showBenchMarkers: toggleBenches.checked }, true);
   });
 
   if (toggleSound) {
     toggleSound.addEventListener('change', () => {
-      savePatch({ soundEnabled: toggleSound.checked });
+      savePatchDebounced({ soundEnabled: toggleSound.checked }, true);
     });
   }
 
   if (toggleClimbStructures) {
     toggleClimbStructures.addEventListener('change', () => {
-      savePatch({ showClimbStructures: toggleClimbStructures.checked });
+      savePatchDebounced({ showClimbStructures: toggleClimbStructures.checked }, true);
     });
   }
 
   if (toggleStartup) {
     toggleStartup.addEventListener('change', () => {
-      savePatch({ openAtLogin: toggleStartup.checked });
+      savePatchDebounced({ openAtLogin: toggleStartup.checked }, true);
     });
   }
 
@@ -178,20 +218,23 @@
     syncControls();
   });
 
+  buildSlotsOnce();
   syncControls();
 
+  let rafId = null;
   function drawPreview(now) {
-    const w = previewCanvas.width;
-    const h = previewCanvas.height;
-    pCtx.clearRect(0, 0, w, h);
+    if (document.hidden) {
+      rafId = null;
+      return;
+    }
+    pCtx.clearRect(0, 0, PREVIEW_W, PREVIEW_H);
 
-    // Subtle wooden bench ledge under her when previewing sitting pose
     if (previewPose === 'sit') {
       pCtx.fillStyle = '#B89474';
       pCtx.strokeStyle = '#4A352A';
       pCtx.lineWidth = 2;
       pCtx.beginPath();
-      pCtx.roundRect(105, 166, 150, 14, 5);
+      pCtx.roundRect(105, 160, 150, 14, 5);
       pCtx.fill();
       pCtx.stroke();
     }
@@ -203,17 +246,17 @@
       window.CharacterRenderer.drawClimbStructure(pCtx, {
         state: 'climb',
         climbStyle: renderClimbStyle,
-        climbStartX: renderClimbStyle === 'stairs' ? w / 2 - 58 : w / 2,
-        climbStartY: 196,
-        climbEndX: renderClimbStyle === 'stairs' ? w / 2 + 58 : w / 2,
-        climbEndY: 70,
+        climbStartX: renderClimbStyle === 'stairs' ? PREVIEW_W / 2 - 58 : PREVIEW_W / 2,
+        climbStartY: 188,
+        climbEndX: renderClimbStyle === 'stairs' ? PREVIEW_W / 2 + 58 : PREVIEW_W / 2,
+        climbEndY: 66,
       });
     }
 
     window.CharacterRenderer.drawCharacter(pCtx, {
-      x: w / 2,
-      y: previewPose === 'sit' ? 168 : renderState === 'climb' ? 156 : 186,
-      scale: renderState === 'climb' ? 1.15 : 1.38,
+      x: PREVIEW_W / 2,
+      y: previewPose === 'sit' ? 162 : renderState === 'climb' ? 150 : 180,
+      scale: renderState === 'climb' ? 1.12 : 1.35,
       facing: 1,
       state: renderState,
       climbStyle: renderClimbStyle,
@@ -224,7 +267,13 @@
       loadout: settings.loadout,
     });
 
-    requestAnimationFrame(drawPreview);
+    rafId = requestAnimationFrame(drawPreview);
   }
-  requestAnimationFrame(drawPreview);
+
+  document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && rafId === null) {
+      rafId = requestAnimationFrame(drawPreview);
+    }
+  });
+  rafId = requestAnimationFrame(drawPreview);
 })();

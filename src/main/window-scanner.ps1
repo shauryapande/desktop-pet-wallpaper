@@ -1,6 +1,9 @@
 param(
-  [int]$ExcludePid = 0
+  [int]$ExcludePid = 0,
+  [switch]$Server
 )
+
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 Add-Type -TypeDefinition @"
 using System;
@@ -19,6 +22,9 @@ public class WinScanner {
 
   [DllImport("user32.dll")]
   public static extern bool IsIconic(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  public static extern bool IsZoomed(IntPtr hWnd);
 
   [DllImport("user32.dll")]
   public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
@@ -66,7 +72,7 @@ public class WinScanner {
     const int WS_EX_TOOLWINDOW = 0x00000080;
 
     EnumWindows((hWnd, lParam) => {
-      if (!IsWindowVisible(hWnd) || IsIconic(hWnd)) return true;
+      if (!IsWindowVisible(hWnd) || IsIconic(hWnd) || IsZoomed(hWnd)) return true;
 
       int exStyle = GetWindowLong(hWnd, GWL_EXSTYLE);
       if ((exStyle & WS_EX_TOOLWINDOW) != 0) return true;
@@ -86,7 +92,7 @@ public class WinScanner {
       GetWindowText(hWnd, sb, sb.Capacity);
       string title = sb.ToString();
       if (string.IsNullOrWhiteSpace(title)) return true;
-      if (title == "Program Manager" || title == "Settings") return true;
+      if (title == "Program Manager" || title == "Settings" || title == "Windows Input Experience") return true;
 
       RECT r;
       if (DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0) {
@@ -95,7 +101,7 @@ public class WinScanner {
 
       int width = r.Right - r.Left;
       int height = r.Bottom - r.Top;
-      if (width < 120 || height < 80) return true;
+      if (width < 140 || height < 90) return true;
 
       list.Add(new WinInfo {
         hwnd = hWnd.ToInt64(),
@@ -113,9 +119,20 @@ public class WinScanner {
 }
 "@
 
-$wins = [WinScanner]::GetTopLevelWindows($ExcludePid)
-if ($null -eq $wins -or $wins.Count -eq 0) {
-  Write-Output "[]"
+function Emit-Windows {
+  $wins = [WinScanner]::GetTopLevelWindows($ExcludePid)
+  if ($null -eq $wins -or $wins.Count -eq 0) {
+    Write-Output "[]"
+  } else {
+    ConvertTo-Json -InputObject @($wins) -Compress
+  }
+}
+
+if ($Server) {
+  while ($null -ne ($line = [Console]::In.ReadLine())) {
+    if ($line -eq "QUIT") { break }
+    Emit-Windows
+  }
 } else {
-  ConvertTo-Json -InputObject @($wins) -Compress
+  Emit-Windows
 }

@@ -201,6 +201,45 @@ test('PetStateMachine drops safely to nearest surface when window disappears', (
   assert.equal(snap.state, STATES.SIT);
 });
 
+test('PetStateMachine keeps disturbed reaction visible while airborne and safely climbs from narrow ledges', () => {
+  const narrowSurfaces = [
+    { id: 'floor', kind: 'floor', x1: 0, x2: 1280, y: 720 },
+    { id: 'win_a', kind: 'window', x1: 120, x2: 260, y: 420 },
+    { id: 'win_b', kind: 'window', x1: 720, x2: 960, y: 200 },
+  ];
+
+  // Ladder climb from narrow elevated ledge must NOT fall off mid-alignment
+  const pet = new PetStateMachine({ x: 190, y: 420, rng: seededRng(2) });
+  pet.surfaceId = 'win_a';
+  pet.surfaceKind = 'window';
+  pet.state = STATES.SIT;
+  pet.target = { x: 840, y: 200, surfaceId: 'win_b', surfaceKind: 'window', thenSit: true, climbStyle: 'ladder' };
+  pet.state = STATES.WALK;
+  pet.stateDuration = 30;
+  let snap = pet.getSnapshot();
+  for (let i = 0; i < 60 && snap.state === STATES.WALK; i++) {
+    snap = pet.update(0.05, narrowSurfaces);
+  }
+  assert.equal(snap.state, STATES.CLIMB, 'Expected climb instead of falling off narrow ledge');
+
+  // Disturbing while airborne keeps DISTURBED + puffFx visible across frames
+  pet.disturb(narrowSurfaces);
+  for (let i = 0; i < 6; i++) {
+    snap = pet.update(0.05, narrowSurfaces);
+    assert.equal(snap.state, STATES.DISTURBED);
+    assert.equal(snap.puffFx, true);
+  }
+});
+
+test('PetStateMachine clamps FALL safely even if y starts below floor', () => {
+  const surfaces = [{ id: 'floor', kind: 'floor', x1: 0, x2: 1280, y: 720 }];
+  const pet = new PetStateMachine({ x: 500, y: 900, rng: seededRng(5) });
+  pet.state = STATES.FALL;
+  const snap = pet.update(0.05, surfaces);
+  assert.equal(snap.groundY, 720);
+  assert.equal(snap.state, STATES.SIT);
+});
+
 test('CharacterRenderer draws all outfits and poses without throwing', () => {
   const CharacterRenderer = require('../src/renderer/character-renderer');
   const noop = () => {};

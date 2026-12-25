@@ -1,6 +1,6 @@
 const path = require('path');
 const fs = require('fs');
-const { execFile } = require('child_process');
+const { spawn } = require('child_process');
 const {
   app,
   BrowserWindow,
@@ -9,6 +9,7 @@ const {
   ipcMain,
   screen,
   nativeImage,
+  powerMonitor,
 } = require('electron');
 
 const WardrobeEngine = require('../core/wardrobe-engine');
@@ -16,16 +17,22 @@ const WardrobeEngine = require('../core/wardrobe-engine');
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
 const RESOURCE_ROOT = app.isPackaged ? process.resourcesPath : REPO_ROOT;
 const MANIFEST_PATH = path.join(RESOURCE_ROOT, 'wardrobe', 'manifest.json');
-const BENCHES_PATH = path.join(RESOURCE_ROOT, 'wardrobe', 'benches.json');
+const DEFAULT_BENCHES_PATH = path.join(RESOURCE_ROOT, 'wardrobe', 'benches.json');
 const SCANNER_SCRIPT = path.join(RESOURCE_ROOT, 'src', 'main', 'window-scanner.ps1');
 
 const SMOKE_TEST = process.argv.includes('--smoke-test');
+const ALLOWED_COMMANDS = new Set(['disturb', 'sit-corner', 'sit-window', 'sit-bench', 'walk']);
+
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 let overlayWindow = null;
 let wardrobeWindow = null;
 let tray = null;
 let scanTimer = null;
-let scanning = false;
+let scannerProc = null;
+let scannerBuffer = '';
+let scannerPaused = false;
+let scanInFlight = false;
 let manifest = null;
 let benches = [];
 let settings = null;
@@ -43,9 +50,15 @@ function getSettingsPath() {
   return path.join(app.getPath('userData'), 'settings.json');
 }
 
+function getUserBenchesPath() {
+  return path.join(app.getPath('userData'), 'benches.json');
+}
+
 function loadConfig() {
   manifest = readJsonSafe(MANIFEST_PATH, { slots: {}, defaultLoadout: {} });
-  const benchFile = readJsonSafe(BENCHES_PATH, { benches: [] });
+  const benchFile =
+    readJsonSafe(getUserBenchesPath(), null) ||
+    readJsonSafe(DEFAULT_BENCHES_PATH, { benches: [] });
   benches = Array.isArray(benchFile.benches) ? benchFile.benches : [];
 
   const defaultSettings = {
@@ -62,7 +75,7 @@ function loadConfig() {
   if (saved && typeof saved === 'object') {
     settings = {
       scale:
-        typeof saved.scale === 'number'
+        Number.isFinite(saved.scale)
           ? Math.max(0.65, Math.min(1.6, saved.scale))
           : 1.0,
       perchOnWindows:
@@ -84,12 +97,28 @@ function loadConfig() {
   } else {
     settings = defaultSettings;
   }
+
+  // Reconcile actual OS startup state when packaged
+  if (app.isPackaged && process.platform === 'win32') {
+    try {
+      const loginOpts = process.env.PORTABLE_EXECUTABLE_FILE
+        ? { path: process.env.PORTABLE_EXECUTABLE_FILE }
+        : undefined;
+      settings.openAtLogin = Boolean(app.getLoginItemSettings(loginOpts).openAtLogin);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 function applyLoginSetting() {
   if (!app.isPackaged) return;
   try {
-    app.setLoginItemSettings({ openAtLogin: Boolean(settings.openAtLogin) });
+    const opts = { openAtLogin: Boolean(settings.openAtLogin) };
+    if (process.env.PORTABLE_EXECUTABLE_FILE) {
+      opts.path = process.env.PORTABLE_EXECUTABLE_FILE;
+    }
+    app.setLoginItemSettings(opts);
   } catch (err) {
     console.warn('Could not update login item setting:', err.message);
   }
@@ -242,7 +271,7 @@ function createOverlayWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -288,7 +317,7 @@ function openWardrobeWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false,
+      sandbox: true,
     },
   });
 
@@ -298,47 +327,109 @@ function openWardrobeWindow() {
   });
 }
 
+function ensureScannerProcess() {
+  if (scannerProc || process.platform !== 'win32') return;
+  try {
+    scannerProc = spawn(
+      'powershell.exe',
+      [
+        '-NoProfile',
+        '-NonInteractive',
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        SCANNER_SCRIPT,
+        '-ExcludePid',
+        String(process.pid),
+        '-Server',
+      ],
+      { windowsHide: true, stdio: ['pipe', 'pipe', 'ignore'] }
+    );
+    scannerBuffer = '';
+    scannerProc.stdout.setEncoding('utf8');
+    scannerProc.stdout.on('data', (chunk) => {
+      scannerBuffer += chunk;
+      let nlIdx;
+      while ((nlIdx = scannerBuffer.indexOf('\n')) !== -1) {
+        const line = scannerBuffer.slice(0, nlIdx).trim();
+        scannerBuffer = scannerBuffer.slice(nlIdx + 1);
+        scanInFlight = false;
+        if (!line) continue;
+        try {
+          const parsed = JSON.parse(line);
+          const arr = Array.isArray(parsed) ? parsed : [parsed];
+          const wa = getPrimaryWorkArea();
+          const filtered = arr
+            .filter((w) => w && Number.isFinite(w.left) && Number.isFinite(w.top) && Number.isFinite(w.right) && Number.isFinite(w.bottom))
+            .map((w) => {
+              const dip = screen.screenToDipRect(null, {
+                x: Math.round(w.left),
+                y: Math.round(w.top),
+                width: Math.max(0, Math.round(w.right - w.left)),
+                height: Math.max(0, Math.round(w.bottom - w.top)),
+              });
+              return {
+                hwnd: w.hwnd,
+                title: w.title,
+                left: dip.x,
+                top: dip.y,
+                right: dip.x + dip.width,
+                bottom: dip.y + dip.height,
+              };
+            })
+            .filter((w) => {
+              const width = w.right - w.left;
+              const height = w.bottom - w.top;
+              return width >= 140 && height >= 90 && w.top >= wa.y + 40 && w.top <= wa.y + wa.height - 50;
+            });
+          latestWindows = filtered;
+          if (overlayWindow && !overlayWindow.isDestroyed()) {
+            overlayWindow.webContents.send('pet:windows-updated', latestWindows);
+          }
+        } catch {
+          // Ignore transient malformed line
+        }
+      }
+    });
+    scannerProc.on('exit', () => {
+      scannerProc = null;
+      scanInFlight = false;
+    });
+  } catch {
+    scannerProc = null;
+    scanInFlight = false;
+  }
+}
+
+function stopScannerProcess() {
+  if (!scannerProc) return;
+  try {
+    scannerProc.stdin.write('QUIT\n');
+    scannerProc.stdin.end();
+  } catch {
+    // ignore
+  }
+  try {
+    scannerProc.kill();
+  } catch {
+    // ignore
+  }
+  scannerProc = null;
+  scanInFlight = false;
+}
+
 function scanOpenWindows() {
-  if (scanning || !settings || !settings.perchOnWindows || process.platform !== 'win32') {
+  if (scannerPaused || scanInFlight || !settings || !settings.perchOnWindows || process.platform !== 'win32') {
     return;
   }
-  scanning = true;
-  const wa = getPrimaryWorkArea();
-  execFile(
-    'powershell.exe',
-    [
-      '-NoProfile',
-      '-NonInteractive',
-      '-ExecutionPolicy',
-      'Bypass',
-      '-File',
-      SCANNER_SCRIPT,
-      '-ExcludePid',
-      String(process.pid),
-    ],
-    { timeout: 4000, windowsHide: true },
-    (err, stdout) => {
-      scanning = false;
-      if (err || !stdout) return;
-      try {
-        const parsed = JSON.parse(stdout.trim());
-        const arr = Array.isArray(parsed) ? parsed : [parsed];
-        // Filter out huge full-screen/maximized backgrounds and keep crisp ledges
-        const filtered = arr.filter((w) => {
-          if (!w) return false;
-          const width = w.right - w.left;
-          const height = w.bottom - w.top;
-          return width >= 140 && height >= 90 && w.top >= wa.y + 40 && w.top <= wa.y + wa.height - 50;
-        });
-        latestWindows = filtered;
-        if (overlayWindow && !overlayWindow.isDestroyed()) {
-          overlayWindow.webContents.send('pet:windows-updated', latestWindows);
-        }
-      } catch {
-        // Ignore transient parse errors
-      }
-    }
-  );
+  ensureScannerProcess();
+  if (!scannerProc || scannerProc.killed || !scannerProc.stdin.writable) return;
+  scanInFlight = true;
+  try {
+    scannerProc.stdin.write('SCAN\n');
+  } catch {
+    scanInFlight = false;
+  }
 }
 
 function registerIpc() {
@@ -352,7 +443,7 @@ function registerIpc() {
 
   ipcMain.handle('pet:save-settings', (_event, patch) => {
     if (patch && typeof patch === 'object') {
-      if (typeof patch.scale === 'number') {
+      if (Number.isFinite(patch.scale)) {
         settings.scale = Math.max(0.65, Math.min(1.6, patch.scale));
       }
       if (typeof patch.perchOnWindows === 'boolean') {
@@ -391,17 +482,18 @@ function registerIpc() {
   ipcMain.handle('pet:save-benches', (_event, nextBenches) => {
     if (Array.isArray(nextBenches)) {
       benches = nextBenches
-        .filter((b) => b && typeof b.xRatio === 'number' && typeof b.yRatio === 'number')
+        .filter((b) => b && Number.isFinite(b.xRatio) && Number.isFinite(b.yRatio))
         .map((b, idx) => ({
           id: typeof b.id === 'string' && b.id ? b.id : `bench_${idx + 1}`,
           label: typeof b.label === 'string' && b.label ? b.label : `Wallpaper Spot ${idx + 1}`,
           xRatio: Math.max(0.02, Math.min(0.92, b.xRatio)),
           yRatio: Math.max(0.1, Math.min(0.98, b.yRatio)),
-          widthRatio: Math.max(0.08, Math.min(0.4, typeof b.widthRatio === 'number' ? b.widthRatio : 0.14)),
+          widthRatio: Math.max(0.08, Math.min(0.4, Number.isFinite(b.widthRatio) ? b.widthRatio : 0.14)),
         }));
       try {
+        fs.mkdirSync(app.getPath('userData'), { recursive: true });
         fs.writeFileSync(
-          BENCHES_PATH,
+          getUserBenchesPath(),
           JSON.stringify(
             {
               description:
@@ -436,7 +528,7 @@ function registerIpc() {
   });
 
   ipcMain.on('pet:command', (_event, data) => {
-    if (data && data.cmd) {
+    if (data && typeof data.cmd === 'string' && ALLOWED_COMMANDS.has(data.cmd)) {
       sendCommand(data.cmd, data.payload);
     }
   });
@@ -545,8 +637,23 @@ if (!singleLock) {
     createOverlayWindow();
     createTray();
     scanOpenWindows();
-    // Battery-friendly 3.5s window-ledge polling interval
+    // Battery-friendly 3.5s ping to persistent PowerShell worker
     scanTimer = setInterval(scanOpenWindows, 3500);
+
+    powerMonitor.on('suspend', () => {
+      scannerPaused = true;
+    });
+    powerMonitor.on('resume', () => {
+      scannerPaused = false;
+      scanOpenWindows();
+    });
+    powerMonitor.on('lock-screen', () => {
+      scannerPaused = true;
+    });
+    powerMonitor.on('unlock-screen', () => {
+      scannerPaused = false;
+      scanOpenWindows();
+    });
 
     if (SMOKE_TEST) {
       runSmokeTest();
@@ -555,6 +662,7 @@ if (!singleLock) {
 
   app.on('before-quit', () => {
     if (scanTimer) clearInterval(scanTimer);
+    stopScannerProcess();
   });
 
   app.on('window-all-closed', (e) => {

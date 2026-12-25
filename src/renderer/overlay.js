@@ -10,17 +10,7 @@
   let benches = initial.benches || [];
   let rawWindows = initial.windows || [];
   let workArea = initial.workArea || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
-
-  function resizeCanvas() {
-    const dpr = window.devicePixelRatio || 1;
-    canvas.width = Math.round(window.innerWidth * dpr);
-    canvas.height = Math.round(window.innerHeight * dpr);
-    canvas.style.width = `${window.innerWidth}px`;
-    canvas.style.height = `${window.innerHeight}px`;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-  }
-  resizeCanvas();
-  window.addEventListener('resize', resizeCanvas);
+  let cachedSurfaces = [];
 
   function localWorkArea() {
     return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
@@ -37,14 +27,27 @@
     }));
   }
 
-  function computeSurfaces() {
-    return window.SurfaceBuilder.buildSurfaces({
+  function rebuildSurfaces() {
+    cachedSurfaces = window.SurfaceBuilder.buildSurfaces({
       workArea: localWorkArea(),
       windows: settings.perchOnWindows ? localWindows() : [],
       benches,
       minLedgeWidth: 90,
     });
+    return cachedSurfaces;
   }
+
+  function resizeCanvas() {
+    const dpr = window.devicePixelRatio || 1;
+    canvas.width = Math.round(window.innerWidth * dpr);
+    canvas.height = Math.round(window.innerHeight * dpr);
+    canvas.style.width = `${window.innerWidth}px`;
+    canvas.style.height = `${window.innerHeight}px`;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    rebuildSurfaces();
+  }
+  resizeCanvas();
+  window.addEventListener('resize', resizeCanvas);
 
   const pet = new window.PetStateMachine.PetStateMachine({
     x: Math.round(window.innerWidth * 0.65),
@@ -53,12 +56,13 @@
     fleeSpeed: 195,
   });
 
-  // Start her sitting happily near the right side on launch!
-  pet.commandGoToKind(computeSurfaces(), 'corner', true);
+  // Start by moving to a corner (can be upper or lower!)
+  pet.commandGoToKind(cachedSurfaces, 'corner', true);
 
   let isOverPet = false;
   let isDragging = false;
   let dragStartPos = null;
+  let grabOffsetY = 0;
   let movedDuringDrag = false;
   let lastPointerTime = performance.now();
 
@@ -81,6 +85,21 @@
     }
   }
 
+  function finishDrag(mx, my) {
+    if (!isDragging) return;
+    isDragging = false;
+    if (!movedDuringDrag) {
+      // Quick click/poke -> trigger clear disturbed reaction directly (works even in mid-air!)
+      pet.disturb(cachedSurfaces);
+    } else {
+      pet.endDrag(cachedSurfaces);
+    }
+    if (mx === null || my === null || !hitTestPet(mx, my)) {
+      isOverPet = false;
+      setIgnoreMouse(true);
+    }
+  }
+
   window.addEventListener('mousemove', (e) => {
     const mx = e.clientX;
     const my = e.clientY;
@@ -89,10 +108,19 @@
     lastPointerTime = now;
 
     if (isDragging) {
-      if (dragStartPos && Math.hypot(mx - dragStartPos.x, my - dragStartPos.y) > 6) {
-        movedDuringDrag = true;
+      if ((e.buttons & 1) === 0) {
+        finishDrag(mx, my);
+        return;
       }
-      pet.moveDrag(mx, my + 48 * (settings.scale || 1), dt);
+      if (dragStartPos && Math.hypot(mx - dragStartPos.x, my - dragStartPos.y) > 6) {
+        if (!movedDuringDrag) {
+          movedDuringDrag = true;
+          pet.startDrag();
+        }
+      }
+      if (movedDuringDrag) {
+        pet.moveDrag(mx, my + grabOffsetY, dt);
+      }
       return;
     }
 
@@ -105,38 +133,23 @@
   });
 
   window.addEventListener('mousedown', (e) => {
-    if (e.button === 2) {
-      if (hitTestPet(e.clientX, e.clientY)) {
-        api.showContextMenu();
-      }
-      return;
-    }
     if (e.button !== 0) return;
     if (!hitTestPet(e.clientX, e.clientY)) return;
 
     isDragging = true;
     movedDuringDrag = false;
     dragStartPos = { x: e.clientX, y: e.clientY };
+    grabOffsetY = pet.getSnapshot().y - e.clientY;
     lastPointerTime = performance.now();
     setIgnoreMouse(false);
-    pet.startDrag();
   });
 
   window.addEventListener('mouseup', (e) => {
-    if (!isDragging) return;
-    isDragging = false;
-    const surfaces = computeSurfaces();
-    if (!movedDuringDrag) {
-      // Quick click/poke -> trigger clear disturbed reaction & walk away!
-      pet.endDrag(surfaces);
-      pet.disturb(surfaces);
-    } else {
-      pet.endDrag(surfaces);
-    }
-    if (!hitTestPet(e.clientX, e.clientY)) {
-      isOverPet = false;
-      setIgnoreMouse(true);
-    }
+    finishDrag(e.clientX, e.clientY);
+  });
+
+  window.addEventListener('blur', () => {
+    finishDrag(null, null);
   });
 
   window.addEventListener('contextmenu', (e) => {
@@ -146,39 +159,19 @@
     }
   });
 
-  api.onStateUpdated((next) => {
-    if (next.manifest) manifest = next.manifest;
-    if (next.settings) settings = next.settings;
-    if (Array.isArray(next.benches)) benches = next.benches;
-    if (next.workArea) workArea = next.workArea;
-  });
-
-  api.onWindowsUpdated((nextWins) => {
-    rawWindows = Array.isArray(nextWins) ? nextWins : [];
-  });
-
-  api.onCommand(({ cmd }) => {
-    const surfaces = computeSurfaces();
-    if (cmd === 'disturb') pet.disturb(surfaces);
-    else if (cmd === 'sit-corner') pet.commandGoToKind(surfaces, 'corner', true);
-    else if (cmd === 'sit-window') pet.commandGoToKind(surfaces, 'window', true);
-    else if (cmd === 'sit-bench') pet.commandGoToKind(surfaces, 'bench', true);
-    else if (cmd === 'walk') pet.commandGoToKind(surfaces, 'floor', false);
-  });
-
-  // Debug hook for automated smoke test verification
-  window.__petDebug = {
-    getSnapshot: () => pet.getSnapshot(),
-    disturb: () => pet.disturb(computeSurfaces()),
-    getSurfaces: () => computeSurfaces(),
-  };
-
   // Lightweight synthesized Web Audio cues (zero external files, zero idle CPU!)
   let audioCtx = null;
   let lastStepSoundAt = 0;
   let wasFlyingSound = false;
 
-  function ensureAudioCtx() {
+  function syncAudioLifecycle() {
+    if (!audioCtx) return;
+    if (!settings.soundEnabled && audioCtx.state === 'running') {
+      audioCtx.suspend().catch(() => {});
+    }
+  }
+
+  function ensureRunningAudioCtx() {
     if (!settings.soundEnabled) return null;
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
@@ -188,24 +181,23 @@
     if (audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }
-    return audioCtx;
+    // Never schedule oscillators against a frozen/suspended clock
+    return audioCtx.state === 'running' ? audioCtx : null;
   }
 
   function playClimbCue(style) {
-    const ac = ensureAudioCtx();
+    const ac = ensureRunningAudioCtx();
     if (!ac) return;
     const t = ac.currentTime;
     const osc = ac.createOscillator();
     const gain = ac.createGain();
     if (style === 'ladder') {
-      // Soft wooden rung tap
       osc.type = 'triangle';
       osc.frequency.setValueAtTime(290 + Math.random() * 45, t);
       osc.frequency.exponentialRampToValueAtTime(140, t + 0.065);
       gain.gain.setValueAtTime(0.055, t);
       gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
     } else {
-      // Gentle muffled home-stair footstep
       osc.type = 'sine';
       osc.frequency.setValueAtTime(155 + Math.random() * 25, t);
       osc.frequency.exponentialRampToValueAtTime(62, t + 0.085);
@@ -219,7 +211,7 @@
   }
 
   function playFlyWhoosh() {
-    const ac = ensureAudioCtx();
+    const ac = ensureRunningAudioCtx();
     if (!ac) return;
     const t = ac.currentTime;
     const osc = ac.createOscillator();
@@ -236,8 +228,38 @@
     osc.stop(t + 0.38);
   }
 
+  api.onStateUpdated((next) => {
+    if (next.manifest) manifest = next.manifest;
+    if (next.settings) settings = next.settings;
+    if (Array.isArray(next.benches)) benches = next.benches;
+    if (next.workArea) workArea = next.workArea;
+    rebuildSurfaces();
+    syncAudioLifecycle();
+  });
+
+  api.onWindowsUpdated((nextWins) => {
+    rawWindows = Array.isArray(nextWins) ? nextWins : [];
+    rebuildSurfaces();
+  });
+
+  api.onCommand(({ cmd }) => {
+    if (cmd === 'disturb') pet.disturb(cachedSurfaces);
+    else if (cmd === 'sit-corner') pet.commandGoToKind(cachedSurfaces, 'corner', true);
+    else if (cmd === 'sit-window') pet.commandGoToKind(cachedSurfaces, 'window', true);
+    else if (cmd === 'sit-bench') pet.commandGoToKind(cachedSurfaces, 'bench', true);
+    else if (cmd === 'walk') pet.commandGoToKind(cachedSurfaces, 'floor', false);
+  });
+
+  // Debug hook for automated smoke test verification
+  window.__petDebug = {
+    getSnapshot: () => pet.getSnapshot(),
+    disturb: () => pet.disturb(cachedSurfaces),
+    getSurfaces: () => cachedSurfaces,
+  };
+
   let lastFrame = performance.now();
   let lastDraw = 0;
+
   function drawBenchGuides(surfaces) {
     if (!settings.showBenchMarkers) return;
     ctx.save();
@@ -264,10 +286,8 @@
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
     lastFrame = now;
 
-    const surfaces = computeSurfaces();
-    const snap = pet.update(dt, surfaces);
+    const snap = pet.update(dt, cachedSurfaces);
 
-    // Sound cues while climbing invisibly on stairs/ladder or gliding down
     if (settings.soundEnabled) {
       if (snap.state === 'climb') {
         const intervalMs = snap.climbStyle === 'ladder' ? 270 : 320;
@@ -288,7 +308,7 @@
     if (now - lastDraw >= minFrameGap) {
       lastDraw = now;
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      drawBenchGuides(surfaces);
+      drawBenchGuides(cachedSurfaces);
       // Stairs & ladder stay invisible by default unless the user opts to show them
       if (settings.showClimbStructures && window.CharacterRenderer.drawClimbStructure) {
         window.CharacterRenderer.drawClimbStructure(ctx, snap);

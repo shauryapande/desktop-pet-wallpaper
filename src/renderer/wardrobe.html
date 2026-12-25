@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:;" />
   <title>Walking Girl — Wardrobe Customizer</title>
   <link rel="stylesheet" href="wardrobe.css" />
 </head>
@@ -23,7 +24,7 @@
     </header>
 
     <section class="preview-card">
-      <canvas id="preview-canvas" width="360" height="210"></canvas>
+      <canvas id="preview-canvas" width="360" height="200"></canvas>
       <div class="preview-actions">
         <button id="btn-randomize" class="btn secondary">Randomize</button>
         <button id="btn-reset" class="btn secondary">Default Knit</button>
