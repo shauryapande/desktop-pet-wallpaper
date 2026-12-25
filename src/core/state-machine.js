@@ -191,6 +191,15 @@
         : surfaces.slice();
       if (!pool.length) pool = surfaces.slice();
 
+      // When roaming freely (no explicit preferredKind), actively encourage visiting
+      // elevated spots when she's on the floor so she climbs UP by herself regularly!
+      if (!preferredKind && !requireDistance) {
+        const elevated = pool.filter((s) => s.y < this.y - 60);
+        if (elevated.length > 0 && this.rng() < 0.68) {
+          pool = elevated;
+        }
+      }
+
       let chosen = pool[Math.floor(this.rng() * pool.length) % pool.length];
       let spot = SurfaceBuilder.pickSpotOnSurface(chosen, this.pad, this.rng);
 
@@ -524,7 +533,7 @@
       if (this.state === STATES.IDLE || this.state === STATES.SIT) {
         if (this.stateTime >= this.stateDuration) {
           const roll = this.rng();
-          if (roll < 0.72) {
+          if (roll < 0.8) {
             this.target = this._pickTarget(list, null, false);
             if (this.target) {
               this.facing = this.target.x >= this.x ? 1 : -1;
@@ -532,9 +541,9 @@
             const dist = this.target ? Math.hypot(this.target.x - this.x, this.target.y - this.y) : 400;
             this._enterState(STATES.WALK, this._durationFor(dist, this.walkSpeed, 12));
           } else if (this.state === STATES.IDLE) {
-            this._enterState(STATES.SIT, 4.5 + this.rng() * 6.5);
+            this._enterState(STATES.SIT, 3.0 + this.rng() * 4.5);
           } else {
-            this._enterState(STATES.IDLE, 2.0 + this.rng() * 3.0);
+            this._enterState(STATES.IDLE, 1.5 + this.rng() * 2.5);
           }
         }
       }

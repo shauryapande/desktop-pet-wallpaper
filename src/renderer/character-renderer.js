@@ -111,15 +111,20 @@
     const breathe = isSitting ? Math.sin(time * 2.2) * 1.1 : Math.sin(time * 2.6) * 1.6;
     const bob = isWalking ? -Math.abs(Math.sin(time * speedFreq)) * 3.8 : isFlying ? Math.sin(time * 6) * 3.5 : breathe * 0.5;
     const hairSway = isFlying
-      ? -12 + Math.sin(time * 9) * 5
+      ? -15 + Math.sin(time * 9.5) * 7
       : isWalking
-        ? -4 + Math.sin(time * speedFreq - 0.8) * 3.5
-        : Math.sin(time * 1.8) * 2.2;
+        ? -7 + Math.sin(time * speedFreq - 0.8) * 6.5
+        : isClimbing
+          ? Math.sin(time * 6.5) * 8.5
+          : isDisturbed
+            ? Math.sin(time * 16) * 5.5
+            : Math.sin(time * 2.8) * 5.0;
+    const hairRipple = Math.sin(time * (isWalking || isClimbing ? 8.0 : 3.6) + 1.1) * 4.5;
     const scarfSway = isFlying
-      ? -16 + Math.sin(time * 10 - 0.6) * 6
+      ? -18 + Math.sin(time * 10 - 0.6) * 7
       : isWalking
-        ? -9 + Math.sin(time * speedFreq - 1.1) * 5
-        : Math.sin(time * 2.1 + 0.5) * 3.5;
+        ? -10 + Math.sin(time * speedFreq - 1.1) * 6
+        : Math.sin(time * 2.4 + 0.5) * 4.8;
 
     ctx.save();
     ctx.translate(x, y);
@@ -149,33 +154,35 @@
     const torsoBaseY = (isSitting ? -26 : -44) + bob;
 
     // ---------------------------------------------------------
-    // 1. HAIR BACK (long flowing chestnut locks)
+    // 1. HAIR BACK (long flowing chestnut locks - skipped in back-view where Section 4 draws full lush back hair)
     // ---------------------------------------------------------
-    ctx.save();
-    ctx.beginPath();
-    ctx.moveTo(-26, torsoBaseY - 46);
-    ctx.bezierCurveTo(
-      -34, torsoBaseY - 22,
-      -37 + hairSway * 0.6, torsoBaseY - 4,
-      -30 + hairSway, torsoBaseY + 12
-    );
-    ctx.quadraticCurveTo(-22 + hairSway * 0.7, torsoBaseY + 20, -14 + hairSway * 0.3, torsoBaseY + 12);
-    ctx.lineTo(14 + hairSway * 0.2, torsoBaseY + 12);
-    ctx.quadraticCurveTo(23 + hairSway * 0.5, torsoBaseY + 19, 31 + hairSway * 0.7, torsoBaseY + 10);
-    ctx.bezierCurveTo(
-      36 + hairSway * 0.5, torsoBaseY - 4,
-      33, torsoBaseY - 24,
-      26, torsoBaseY - 46
-    );
-    ctx.closePath();
-    fillStroke(ctx, HAIR_DARK, 2.3);
+    if (!isClimbingBackView) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(-26, torsoBaseY - 46);
+      ctx.bezierCurveTo(
+        -34, torsoBaseY - 22,
+        -37 + hairSway * 0.6, torsoBaseY - 4,
+        -30 + hairSway, torsoBaseY + 12
+      );
+      ctx.quadraticCurveTo(-22 + hairSway * 0.7, torsoBaseY + 20, -14 + hairSway * 0.3, torsoBaseY + 12);
+      ctx.lineTo(14 + hairSway * 0.2, torsoBaseY + 12);
+      ctx.quadraticCurveTo(23 + hairSway * 0.5, torsoBaseY + 19, 31 + hairSway * 0.7, torsoBaseY + 10);
+      ctx.bezierCurveTo(
+        36 + hairSway * 0.5, torsoBaseY - 4,
+        33, torsoBaseY - 24,
+        26, torsoBaseY - 46
+      );
+      ctx.closePath();
+      fillStroke(ctx, HAIR_DARK, 2.3);
 
-    // Inner back hair volume
-    ctx.fillStyle = HAIR_BASE;
-    ctx.beginPath();
-    ctx.ellipse(0 + hairSway * 0.2, torsoBaseY - 12, 26, 26, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
+      // Inner back hair volume
+      ctx.fillStyle = HAIR_BASE;
+      ctx.beginPath();
+      ctx.ellipse(0 + hairSway * 0.2, torsoBaseY - 12, 26, 26, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    }
 
     // ---------------------------------------------------------
     // 2. LEGS, BOTTOMS & SHOES
@@ -388,12 +395,52 @@
                 ? 0.9
                 : -0.2 + walkCycle * 0.48;
 
-    // Back arm behind torso unless crossed in disturbed pose
-    if (!isDisturbed) {
+    // Back arm behind torso unless crossed in disturbed pose or back-view (drawn clearly outside in Section 4)
+    if (!isDisturbed && !isClimbingBackView) {
       drawArm(-1, backArmAngle, topItem.id === 'hooded_raincoat' ? 24 : 21);
     }
 
-    if (topItem.id === 'hooded_raincoat') {
+    if (isClimbingBackView) {
+      // Back of outfit silhouette (clean, NO front buttons or kangaroo pocket on her back!)
+      drawTorsoBase(topItem.id === 'hooded_raincoat' ? 7 : 2);
+      if (topItem.id === 'oversized_hoodie') {
+        // Cozy folded hood draped across upper back
+        ctx.beginPath();
+        ctx.moveTo(-16, torsoBaseY - 12);
+        ctx.quadraticCurveTo(0, torsoBaseY - 20, 16, torsoBaseY - 12);
+        ctx.quadraticCurveTo(19, torsoBaseY + 6, 0, torsoBaseY + 10);
+        ctx.quadraticCurveTo(-19, torsoBaseY + 6, -16, torsoBaseY - 12);
+        ctx.closePath();
+        fillStroke(ctx, topDark, 1.8);
+      } else if (topItem.id === 'hooded_raincoat') {
+        // Back rain-flap yoke seam
+        ctx.beginPath();
+        ctx.moveTo(-17, torsoBaseY - 4);
+        ctx.quadraticCurveTo(0, torsoBaseY + 2, 17, torsoBaseY - 4);
+        ctx.strokeStyle = topDark;
+        ctx.lineWidth = 2.0;
+        ctx.stroke();
+        roundRect(ctx, -15, torsoBaseY - 14, 30, 8, 4);
+        fillStroke(ctx, topLight, 1.8);
+      } else if (topItem.id === 'starry_pajama_top') {
+        roundRect(ctx, -19, torsoBaseY + 18, 38, 5.5, 2.5);
+        fillStroke(ctx, topLight, 1.5);
+        drawStar(ctx, -9, torsoBaseY + 10, 3.0, '#FFF7D6');
+        drawStar(ctx, 10, torsoBaseY + 8, 2.6, '#FFF7D6');
+      } else {
+        // Cozy sweater ribbed hem + subtle back cable knit
+        roundRect(ctx, -19.5, torsoBaseY + 19, 39, 5.5, 2.5);
+        fillStroke(ctx, topDark, 1.6);
+        ctx.strokeStyle = topDark;
+        ctx.lineWidth = 1.5;
+        for (const cx of [-8, 0, 8]) {
+          ctx.beginPath();
+          ctx.moveTo(cx, torsoBaseY + 4);
+          ctx.quadraticCurveTo(cx + 3, torsoBaseY + 11, cx, torsoBaseY + 18);
+          ctx.stroke();
+        }
+      }
+    } else if (topItem.id === 'hooded_raincoat') {
       drawTorsoBase(7);
       // Coat center seam & wooden/brass buttons
       ctx.strokeStyle = topDark;
@@ -483,7 +530,7 @@
       ctx.arc(-5, torsoBaseY + 6, 3.6, 0, Math.PI * 2);
       ctx.fill();
       ctx.stroke();
-    } else {
+    } else if (!isClimbingBackView) {
       drawArm(1, frontArmAngle, topItem.id === 'hooded_raincoat' ? 24 : 21);
     }
 
@@ -503,38 +550,137 @@
     ctx.stroke();
 
     if (isClimbingBackView) {
-      // Back of her head: full flowing chestnut hair, NO face facing the screen!
+      // Soft neck/shoulder shadow under her hair
+      ctx.save();
+      ctx.fillStyle = SKIN_SHADE;
       ctx.beginPath();
-      ctx.ellipse(0, headY, 25.5, 24, 0, 0, Math.PI * 2);
-      fillStroke(ctx, HAIR_BASE, 2.3);
+      ctx.ellipse(0, headY + 17, 9, 5.5, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
-      // Soft lower flowing locks across the back of her shoulders/head
+      // Subtle nape scarf wrap (back-view only, visible right below her hair!)
+      if (accItem.id === 'knit_scarf') {
+        roundRect(ctx, -18, torsoBaseY - 17, 36, 11, 5.5);
+        fillStroke(ctx, accColor, 2.0);
+        // Gentle scarf tail peeking out to one side
+        ctx.beginPath();
+        ctx.moveTo(11, torsoBaseY - 9);
+        ctx.quadraticCurveTo(22 + scarfSway * 0.4, torsoBaseY - 3, 25 + scarfSway * 0.6, torsoBaseY + 8);
+        ctx.lineTo(17 + scarfSway * 0.5, torsoBaseY + 10);
+        ctx.quadraticCurveTo(13 + scarfSway * 0.3, torsoBaseY - 1, 6, torsoBaseY - 5);
+        ctx.closePath();
+        fillStroke(ctx, accDark, 1.8);
+      }
+
+      // Draw BOTH arms visibly on the OUTSIDE of her sweater in back-view!
+      if (isLadderClimb) {
+        // Raised wide V-reach so both alternating hands stay clearly visible climbing rungs!
+        ctx.save();
+        ctx.translate(-3, 0);
+        drawArm(-1, 2.35 + walkCycle * 0.4, 24);
+        ctx.restore();
+        ctx.save();
+        ctx.translate(3, 0);
+        drawArm(1, -2.35 - walkCycle * 0.4, 24);
+        ctx.restore();
+      } else {
+        // Stairs: arms stay relaxed and still at her sides, clearly visible!
+        drawArm(-1, 0.24, 21);
+        drawArm(1, -0.24, 21);
+      }
+
+      // Shoulder-length layered back hair so her cute sweater, scarf, arms, and hands are CLEARLY visible!
+      const sw = hairSway * 0.65;
+      const sr = hairRipple * 0.55;
+      const hairBottom = headY + 25; // lands right at upper shoulders/scarf, never hides sweater!
+
+      // Under shadow layer (darker chestnut for real 3D hair volume)
       ctx.beginPath();
-      ctx.moveTo(-24, headY + 6);
-      ctx.quadraticCurveTo(-28 + hairSway * 0.4, headY + 26, -18 + hairSway * 0.5, torsoBaseY + 14);
-      ctx.quadraticCurveTo(-6 + hairSway * 0.3, torsoBaseY + 19, 0 + hairSway * 0.2, torsoBaseY + 12);
-      ctx.quadraticCurveTo(8 + hairSway * 0.3, torsoBaseY + 19, 20 + hairSway * 0.5, torsoBaseY + 14);
-      ctx.quadraticCurveTo(28 + hairSway * 0.4, headY + 24, 24, headY + 6);
+      ctx.moveTo(-24, headY - 2);
+      ctx.bezierCurveTo(-30, headY + 10, -29 + sw * 0.6, hairBottom - 4, -23 + sw + sr * 0.4, hairBottom + 4);
+      ctx.quadraticCurveTo(-13 + sw * 0.6, hairBottom + 9, -6 + sw * 0.35 + sr * 0.3, hairBottom + 2);
+      ctx.quadraticCurveTo(0 + sw * 0.25 + sr * 0.5, hairBottom + 10, 8 + sw * 0.35 + sr * 0.2, hairBottom + 2);
+      ctx.quadraticCurveTo(15 + sw * 0.6, hairBottom + 9, 24 + sw + sr * 0.4, hairBottom + 4);
+      ctx.bezierCurveTo(29 + sw * 0.5, hairBottom - 5, 29, headY + 10, 24, headY - 2);
       ctx.closePath();
-      fillStroke(ctx, HAIR_BASE, 2.1);
+      fillStroke(ctx, HAIR_DARK, 2.0);
 
-      // Glossy top hair sheen
+      // Main rounded hair dome & flared layered shoulder-length locks
+      ctx.beginPath();
+      ctx.moveTo(-25, headY + 1);
+      ctx.bezierCurveTo(-28, headY - 22, -14, headY - 29, 0, headY - 29);
+      ctx.bezierCurveTo(15, headY - 29, 28, headY - 22, 25, headY + 1);
+      ctx.bezierCurveTo(28, headY + 11, 29 + sw * 0.7, hairBottom - 6, 22 + sw + sr * 0.4, hairBottom + 1);
+      ctx.quadraticCurveTo(15 + sw * 0.6, hairBottom - 3, 11 + sw * 0.5 - sr * 0.3, hairBottom + 5);
+      ctx.quadraticCurveTo(5 + sw * 0.35, hairBottom - 1, 0 + sw * 0.25 + sr * 0.4, hairBottom + 6);
+      ctx.quadraticCurveTo(-5 + sw * 0.35, hairBottom - 1, -11 + sw * 0.5 - sr * 0.3, hairBottom + 5);
+      ctx.quadraticCurveTo(-15 + sw * 0.6, hairBottom - 3, -22 + sw + sr * 0.4, hairBottom + 1);
+      ctx.bezierCurveTo(-29 + sw * 0.7, hairBottom - 6, -28, headY + 11, -25, headY + 1);
+      ctx.closePath();
+      fillStroke(ctx, HAIR_BASE, 2.2);
+
+      // Warm curved angel-ring hair highlights (glossy round head volume!)
+      ctx.save();
       ctx.strokeStyle = HAIR_LIGHT;
       ctx.lineWidth = 3.2;
       ctx.lineCap = 'round';
       ctx.beginPath();
-      ctx.arc(0, headY - 6, 17, Math.PI * 1.18, Math.PI * 1.82);
+      ctx.arc(-2, headY - 5, 16, Math.PI * 1.15, Math.PI * 1.46);
       ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(2, headY - 5, 16, Math.PI * 1.54, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.restore();
 
-      // Subtle vertical strand lines so it reads clearly as the back of her hair
+      // Gentle curved strand accents
       ctx.strokeStyle = HAIR_DARK;
-      ctx.lineWidth = 1.5;
-      for (const hx of [-11, -3, 6, 13]) {
+      ctx.lineWidth = 1.4;
+      ctx.lineCap = 'round';
+      const curves = [
+        [-13, headY + 2, -17 + sw * 0.35, headY + 12, -14 + sw * 0.6, hairBottom],
+        [-5, headY + 3, -6 + sw * 0.2, headY + 13, -4 + sw * 0.35, hairBottom + 1],
+        [5, headY + 3, 6 + sw * 0.2, headY + 13, 4 + sw * 0.35, hairBottom + 1],
+        [13, headY + 2, 17 + sw * 0.35, headY + 12, 14 + sw * 0.6, hairBottom],
+      ];
+      for (const [x0, y0, cx1, cy1, x1, y1] of curves) {
         ctx.beginPath();
-        ctx.moveTo(hx, headY + 8);
-        ctx.quadraticCurveTo(hx + hairSway * 0.2, headY + 24, hx + hairSway * 0.35, torsoBaseY + 10);
+        ctx.moveTo(x0, y0);
+        ctx.quadraticCurveTo(cx1, cy1, x1, y1);
         ctx.stroke();
       }
+
+      // Cute half-up hair ribbon bow matching her scarf/accent color!
+      const bowColor = accItem.id === 'knit_scarf' ? accColor : '#D98A9C';
+      const bowDark = WardrobeEngine.shadeHex(bowColor, -0.2);
+      const bx = 0;
+      const by = headY + 6;
+      ctx.save();
+      ctx.beginPath();
+      ctx.moveTo(bx - 1, by + 2);
+      ctx.quadraticCurveTo(bx - 5 + sw * 0.2, by + 9, bx - 8 + sw * 0.35, by + 13);
+      ctx.lineTo(bx - 3.5 + sw * 0.3, by + 14);
+      ctx.quadraticCurveTo(bx - 1.5 + sw * 0.15, by + 9, bx, by + 3);
+      ctx.closePath();
+      fillStroke(ctx, bowDark, 1.4);
+
+      ctx.beginPath();
+      ctx.moveTo(bx + 1, by + 2);
+      ctx.quadraticCurveTo(bx + 5 + sw * 0.2, by + 9, bx + 8 + sw * 0.35, by + 13);
+      ctx.lineTo(bx + 3.5 + sw * 0.3, by + 14);
+      ctx.quadraticCurveTo(bx + 1.5 + sw * 0.15, by + 9, bx, by + 3);
+      ctx.closePath();
+      fillStroke(ctx, bowDark, 1.4);
+
+      ctx.beginPath();
+      ctx.ellipse(bx - 7, by, 6.8, 4.1, -0.25, 0, Math.PI * 2);
+      fillStroke(ctx, bowColor, 1.5);
+      ctx.beginPath();
+      ctx.ellipse(bx + 7, by, 6.8, 4.1, 0.25, 0, Math.PI * 2);
+      fillStroke(ctx, bowColor, 1.5);
+      ctx.beginPath();
+      ctx.arc(bx, by, 3.0, 0, Math.PI * 2);
+      fillStroke(ctx, bowDark, 1.4);
+      ctx.restore();
     } else {
       // Soft round chibi face
       ctx.beginPath();
@@ -654,8 +800,9 @@
 
     // ---------------------------------------------------------
     // 6. SCARF / NECK ACCESSORY (modular + color-tinted!)
+    //    Skipped in back-view where Section 4 renders the back nape scarf behind her hair!
     // ---------------------------------------------------------
-    if (accItem.id === 'knit_scarf') {
+    if (!isClimbingBackView && accItem.id === 'knit_scarf') {
       // Flowing scarf tail behind neck
       ctx.save();
       ctx.beginPath();

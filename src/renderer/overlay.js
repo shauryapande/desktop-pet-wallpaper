@@ -56,8 +56,13 @@
     fleeSpeed: 195,
   });
 
-  // Start by moving to a corner (can be upper or lower!)
-  pet.commandGoToKind(cachedSurfaces, 'corner', true);
+  // Start by climbing autonomously to an upper perch/corner so roaming feels lively right away!
+  const elevatedStart = cachedSurfaces.filter((s) => s.y < window.innerHeight - 120);
+  if (elevatedStart.length > 0) {
+    pet.commandGoToKind(elevatedStart, elevatedStart[0].kind, true);
+  } else {
+    pet.commandGoToKind(cachedSurfaces, 'corner', true);
+  }
 
   let isOverPet = false;
   let isDragging = false;
