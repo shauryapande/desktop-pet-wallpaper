@@ -1,0 +1,52 @@
+{
+  "version": "0.1.0",
+  "character": {
+    "id": "cozy_girl",
+    "anchor": {
+      "standing": [0.5, 0.96],
+      "sitting": [0.5, 0.72]
+    },
+    "canvasSize": [256, 256],
+    "layerOrder": [
+      "hair_back",
+      "base_body",
+      "bottoms",
+      "shoes",
+      "top_outfit",
+      "head_face",
+      "hair_front",
+      "scarf_accessory",
+      "fx_overlay"
+    ]
+  },
+  "slots": {
+    "top_outfit": [
+      { "id": "cable_knit_sweater", "label": "Cable-Knit Sweater", "tintable": true, "defaultColor": "#EAE0CF" },
+      { "id": "oversized_hoodie", "label": "Oversized Hoodie", "tintable": true, "defaultColor": "#8BA48C" },
+      { "id": "hooded_raincoat", "label": "Hooded Raincoat", "tintable": true, "defaultColor": "#F2C95D" },
+      { "id": "starry_pajama_top", "label": "Starry Pajama Top", "tintable": true, "defaultColor": "#CBBBE0" }
+    ],
+    "bottoms": [
+      { "id": "dark_leggings", "label": "Dark Leggings", "tintable": true, "defaultColor": "#3F3B3A" },
+      { "id": "pleated_skirt", "label": "Pleated Skirt", "tintable": true, "defaultColor": "#454246" },
+      { "id": "pajama_pants", "label": "Pajama Pants", "tintable": true, "defaultColor": "#CBBBE0" }
+    ],
+    "shoes": [
+      { "id": "winter_boots", "label": "Winter Boots", "tintable": true, "defaultColor": "#8B5E3C" },
+      { "id": "sneakers", "label": "Sneakers", "tintable": true, "defaultColor": "#A58A70" },
+      { "id": "rain_boots", "label": "Rain Boots", "tintable": true, "defaultColor": "#5E8B8A" },
+      { "id": "fluffy_slippers", "label": "Fluffy Slippers", "tintable": true, "defaultColor": "#EFE5D1" }
+    ],
+    "scarf_accessory": [
+      { "id": "none", "label": "None", "tintable": false },
+      { "id": "knit_scarf", "label": "Knitted Scarf", "tintable": true, "defaultColor": "#B85442" },
+      { "id": "neck_headphones", "label": "Neck Headphones", "tintable": true, "defaultColor": "#5B4F4A" }
+    ]
+  },
+  "defaultLoadout": {
+    "top_outfit": { "id": "cable_knit_sweater", "color": "#EAE0CF" },
+    "bottoms": { "id": "dark_leggings", "color": "#3F3B3A" },
+    "shoes": { "id": "winter_boots", "color": "#8B5E3C" },
+    "scarf_accessory": { "id": "knit_scarf", "color": "#B85442" }
+  }
+}
