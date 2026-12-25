@@ -52,6 +52,38 @@
         x2: maxX,
         y: floorY,
       },
+      {
+        id: 'corner_top_left',
+        kind: 'corner',
+        label: 'Upper-Left Corner',
+        x1: minX + 16,
+        x2: minX + Math.min(170, workArea.width * 0.2),
+        y: minY + Math.max(150, Math.round(workArea.height * 0.22)),
+      },
+      {
+        id: 'corner_top_right',
+        kind: 'corner',
+        label: 'Upper-Right Corner',
+        x1: maxX - Math.min(170, workArea.width * 0.2),
+        x2: maxX - 16,
+        y: minY + Math.max(150, Math.round(workArea.height * 0.22)),
+      },
+      {
+        id: 'mid_perch_left',
+        kind: 'bench',
+        label: 'Mid-Left Perch',
+        x1: minX + Math.round(workArea.width * 0.14),
+        x2: minX + Math.round(workArea.width * 0.3),
+        y: minY + Math.round(workArea.height * 0.48),
+      },
+      {
+        id: 'mid_perch_right',
+        kind: 'bench',
+        label: 'Mid-Right Perch',
+        x1: minX + Math.round(workArea.width * 0.68),
+        x2: minX + Math.round(workArea.width * 0.85),
+        y: minY + Math.round(workArea.height * 0.42),
+      },
     ];
 
     for (const bench of benches) {

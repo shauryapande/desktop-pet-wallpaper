@@ -6,7 +6,46 @@
   "scripts": {
     "start": "electron .",
     "test": "node --test test/*.test.js",
-    "check": "node --check src/main/main.js && node --check src/main/preload.js && node --check src/core/state-machine.js && node --check src/core/wardrobe-engine.js && node --check src/core/surfaces.js && node --check src/renderer/character-renderer.js && node --check src/renderer/overlay.js && node --check src/renderer/wardrobe.js"
+    "check": "node --check src/main/main.js && node --check src/main/preload.js && node --check src/core/state-machine.js && node --check src/core/wardrobe-engine.js && node --check src/core/surfaces.js && node --check src/renderer/character-renderer.js && node --check src/renderer/overlay.js && node --check src/renderer/wardrobe.js",
+    "dist": "electron-builder --win portable nsis"
+  },
+  "build": {
+    "appId": "com.shauryapande.walkinggirl",
+    "productName": "Walking Girl",
+    "directories": {
+      "output": "dist"
+    },
+    "files": [
+      "src/**/*",
+      "package.json",
+      "!src/main/window-scanner.ps1"
+    ],
+    "extraResources": [
+      {
+        "from": "wardrobe",
+        "to": "wardrobe"
+      },
+      {
+        "from": "src/main/window-scanner.ps1",
+        "to": "src/main/window-scanner.ps1"
+      }
+    ],
+    "win": {
+      "target": [
+        "portable",
+        "nsis"
+      ]
+    },
+    "portable": {
+      "artifactName": "WalkingGirl-Portable-${version}.exe"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "WalkingGirl-Setup-${version}.exe"
+    }
   },
   "keywords": [
     "desktop-pet",
@@ -18,6 +57,7 @@
   ],
   "license": "MIT",
   "devDependencies": {
-    "electron": "^35.0.0"
+    "electron": "^35.0.0",
+    "electron-builder": "^26.18.0"
   }
 }

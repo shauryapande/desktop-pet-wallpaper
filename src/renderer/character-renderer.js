@@ -95,27 +95,34 @@
     const accDark = WardrobeEngine.shadeHex(accColor, -0.2);
 
     const isWalking = state === 'walk';
+    const isClimbing = state === 'climb';
+    const isFlying = state === 'fly';
+    const climbStyle = options.climbStyle || 'ladder';
     const isSitting = state === 'sit';
     const isDisturbed = state === 'disturbed';
     const isDragged = state === 'dragged';
 
     const speedFreq = options.fleeing ? 12.5 : 8.2;
-    const walkCycle = isWalking ? Math.sin(time * speedFreq) : 0;
+    const walkCycle = isWalking || isClimbing ? Math.sin(time * speedFreq) : 0;
     const breathe = isSitting ? Math.sin(time * 2.2) * 1.4 : Math.sin(time * 2.6) * 1.6;
-    const bob = isWalking ? -Math.abs(Math.sin(time * speedFreq)) * 3.8 : breathe * 0.5;
-    const hairSway = isWalking
-      ? -4 + Math.sin(time * speedFreq - 0.8) * 3.5
-      : Math.sin(time * 1.8) * 2.2;
-    const scarfSway = isWalking
-      ? -9 + Math.sin(time * speedFreq - 1.1) * 5
-      : Math.sin(time * 2.1 + 0.5) * 3.5;
+    const bob = isWalking ? -Math.abs(Math.sin(time * speedFreq)) * 3.8 : isFlying ? Math.sin(time * 6) * 3.5 : breathe * 0.5;
+    const hairSway = isFlying
+      ? -12 + Math.sin(time * 9) * 5
+      : isWalking
+        ? -4 + Math.sin(time * speedFreq - 0.8) * 3.5
+        : Math.sin(time * 1.8) * 2.2;
+    const scarfSway = isFlying
+      ? -16 + Math.sin(time * 10 - 0.6) * 6
+      : isWalking
+        ? -9 + Math.sin(time * speedFreq - 1.1) * 5
+        : Math.sin(time * 2.1 + 0.5) * 3.5;
 
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
 
-    // Subtle soft ground shadow when grounded
-    if (!isDragged) {
+    // Subtle soft ground shadow when grounded (fades when flying!)
+    if (!isDragged && !isFlying) {
       ctx.save();
       ctx.fillStyle = 'rgba(55, 35, 22, 0.16)';
       ctx.beginPath();
@@ -126,6 +133,8 @@
 
     if (isDragged) {
       ctx.rotate(dragTilt);
+    } else if (isFlying) {
+      ctx.rotate(facing * 0.1);
     }
 
     // Flip horizontally to face movement direction
@@ -335,18 +344,26 @@
 
     const backArmAngle = isDisturbed
       ? 0.9
-      : isSitting
-        ? 0.35
-        : isDragged
-          ? -0.9
-          : 0.2 - walkCycle * 0.48;
+      : isFlying
+        ? 1.15 + Math.sin(time * 9) * 0.22
+        : isClimbing && climbStyle === 'ladder'
+          ? -2.3 + walkCycle * 0.55
+          : isSitting
+            ? 0.35
+            : isDragged
+              ? -0.9
+              : 0.2 - walkCycle * 0.48;
     const frontArmAngle = isDisturbed
       ? -0.9
-      : isSitting
-        ? -0.35
-        : isDragged
-          ? 0.9
-          : -0.2 + walkCycle * 0.48;
+      : isFlying
+        ? -1.15 - Math.sin(time * 9) * 0.22
+        : isClimbing && climbStyle === 'ladder'
+          ? -2.3 - walkCycle * 0.55
+          : isSitting
+            ? -0.35
+            : isDragged
+              ? 0.9
+              : -0.2 + walkCycle * 0.48;
 
     // Back arm behind torso unless crossed in disturbed pose
     if (!isDisturbed) {
@@ -635,6 +652,25 @@
       fillStroke(ctx, accColor, 2.0);
     }
 
+    // Flying sparkle + gentle breeze swirl trail!
+    if (isFlying) {
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = 2.0;
+      ctx.lineCap = 'round';
+      for (const [wx, wy, len] of [[-26, torsoBaseY - 12, 16], [-18, torsoBaseY + 24, 14], [18, torsoBaseY - 22, 12]]) {
+        const drift = Math.sin(time * 8 + wy) * 3;
+        ctx.beginPath();
+        ctx.moveTo(wx, wy + drift);
+        ctx.lineTo(wx - len, wy - len * 0.6 + drift);
+        ctx.stroke();
+      }
+      drawStar(ctx, -28 + Math.sin(time * 6) * 3, torsoBaseY - 30, 4.2, '#FFF3B8');
+      drawStar(ctx, 26 + Math.cos(time * 5) * 3, torsoBaseY - 10, 3.6, '#FFFFFF');
+      drawStar(ctx, -14, torsoBaseY + 34, 3.2, '#FFF3B8');
+      ctx.restore();
+    }
+
     // ---------------------------------------------------------
     // 7. FX OVERLAY (disturbed puff mark!)
     // ---------------------------------------------------------
@@ -663,7 +699,108 @@
     ctx.restore();
   }
 
+  function drawClimbStructure(ctx, snap) {
+    if (!snap || snap.state !== 'climb' || !snap.climbStyle) return;
+    // Normalize so (sx, sy) is always the LOWER endpoint and (ex, ey) is the HIGHER endpoint
+    // (works identically for climbing UP and stepping DOWN!)
+    const goingDown = snap.climbEndY > snap.climbStartY;
+    const sx = goingDown ? snap.climbEndX : snap.climbStartX;
+    const sy = goingDown ? snap.climbEndY : snap.climbStartY;
+    const ex = goingDown ? snap.climbStartX : snap.climbEndX;
+    const ey = goingDown ? snap.climbStartY : snap.climbEndY;
+    const totalH = sy - ey;
+    if (totalH <= 10) return;
+
+    ctx.save();
+    ctx.lineJoin = 'round';
+    ctx.lineCap = 'round';
+
+    if (snap.climbStyle === 'ladder') {
+      const halfW = 20;
+      const railX1 = ex - halfW;
+      const railX2 = ex + halfW;
+
+      // Rungs
+      ctx.strokeStyle = '#9C734B';
+      ctx.lineWidth = 5;
+      const step = 28;
+      for (let ry = sy - 14; ry >= ey; ry -= step) {
+        ctx.beginPath();
+        ctx.moveTo(railX1, ry);
+        ctx.lineTo(railX2, ry);
+        ctx.stroke();
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 1.4;
+        ctx.strokeRect(railX1, ry - 2, halfW * 2, 4);
+        ctx.strokeStyle = '#9C734B';
+        ctx.lineWidth = 5;
+      }
+
+      // Vertical rails
+      for (const rx of [railX1, railX2]) {
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 9;
+        ctx.beginPath();
+        ctx.moveTo(rx, sy + 2);
+        ctx.lineTo(rx, ey - 8);
+        ctx.stroke();
+
+        ctx.strokeStyle = '#C79B6B';
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(rx, sy + 2);
+        ctx.lineTo(rx, ey - 8);
+        ctx.stroke();
+      }
+    } else {
+      // Cozy wooden home staircase steps rising diagonally from start to end
+      const dx = ex - sx;
+      const stepCount = Math.max(4, Math.min(14, Math.round(totalH / 28)));
+      const dir = dx >= 0 ? 1 : -1;
+      const treadW = Math.max(26, Math.abs(dx) / stepCount + 12);
+
+      // Subtle handrail post & rail
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 6.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 38);
+      ctx.lineTo(ex, ey - 38);
+      ctx.stroke();
+      ctx.strokeStyle = '#B8895E';
+      ctx.lineWidth = 3.5;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - 38);
+      ctx.lineTo(ex, ey - 38);
+      ctx.stroke();
+
+      for (let i = 0; i < stepCount; i++) {
+        const frac = (i + 1) / stepCount;
+        const px = sx + dx * frac;
+        const py = sy - totalH * frac;
+        // Vertical baluster every other step
+        if (i % 2 === 0) {
+          ctx.strokeStyle = '#A0744D';
+          ctx.lineWidth = 2.6;
+          ctx.beginPath();
+          ctx.moveTo(px, py);
+          ctx.lineTo(px, py - 38);
+          ctx.stroke();
+        }
+        // Step riser & tread
+        ctx.fillStyle = '#C79C71';
+        ctx.strokeStyle = OUTLINE;
+        ctx.lineWidth = 1.8;
+        const left = dir > 0 ? px - treadW * 0.65 : px - treadW * 0.35;
+        roundRect(ctx, left, py - 2, treadW, 10, 3);
+        ctx.fill();
+        ctx.stroke();
+      }
+    }
+    ctx.restore();
+  }
+
   return {
     drawCharacter,
+    drawClimbStructure,
   };
 });

@@ -93,11 +93,54 @@ test('SurfaceBuilder includes floor, corners, wallpaper benches, and valid open 
   });
 
   assert.ok(surfaces.some((s) => s.kind === 'floor'));
-  assert.equal(surfaces.filter((s) => s.kind === 'corner').length, 2);
-  assert.equal(surfaces.filter((s) => s.kind === 'bench').length, benchFile.benches.length);
+  assert.equal(surfaces.filter((s) => s.kind === 'corner').length, 4);
+  assert.equal(surfaces.filter((s) => s.kind === 'bench').length, benchFile.benches.length + 2);
   const winSurfaces = surfaces.filter((s) => s.kind === 'window');
   assert.equal(winSurfaces.length, 1);
   assert.equal(winSurfaces[0].id, 'win_101');
+});
+
+test('PetStateMachine climbs UP and steps DOWN using random ladder or home stairs', () => {
+  const surfaces = [
+    { id: 'floor', kind: 'floor', x1: 0, x2: 1280, y: 720 },
+    { id: 'upper', kind: 'bench', x1: 400, x2: 650, y: 260 },
+  ];
+
+  const seenStyles = new Set();
+  for (let seed = 1; seed <= 20; seed++) {
+    const pet = new PetStateMachine({ x: 180, y: 720, rng: seededRng(seed) });
+    pet.commandGoToKind(surfaces, 'bench', true);
+    let snap = pet.getSnapshot();
+    for (let step = 0; step < 120 && snap.state !== STATES.CLIMB; step++) {
+      snap = pet.update(0.05, surfaces);
+    }
+    if (snap.state === STATES.CLIMB) {
+      seenStyles.add(snap.climbStyle);
+    }
+  }
+  assert.ok(seenStyles.has('ladder'), 'Expected ladder climbing to occur');
+  assert.ok(seenStyles.has('stairs'), 'Expected home staircase climbing to occur');
+
+  // Verify descending from upper perch randomly uses fly, ladder, or home stairs
+  const downStyles = new Set();
+  for (let seed = 1; seed <= 30; seed++) {
+    const descPet = new PetStateMachine({ x: 500, y: 260, rng: seededRng(seed) });
+    descPet.surfaceId = 'upper';
+    descPet.surfaceKind = 'bench';
+    descPet.commandGoToKind(surfaces, 'floor', true);
+    let dSnap = descPet.getSnapshot();
+    for (let step = 0; step < 120 && dSnap.state !== STATES.CLIMB && dSnap.state !== STATES.FLY; step++) {
+      dSnap = descPet.update(0.05, surfaces);
+    }
+    if (dSnap.state === STATES.FLY) downStyles.add('fly');
+    else if (dSnap.state === STATES.CLIMB) downStyles.add(dSnap.climbStyle);
+    for (let step = 0; step < 360 && dSnap.groundY !== 720; step++) {
+      dSnap = descPet.update(0.05, surfaces);
+    }
+    assert.equal(dSnap.groundY, 720);
+  }
+  assert.ok(downStyles.has('fly'), 'Expected flying descent to occur');
+  assert.ok(downStyles.has('ladder') || downStyles.has('stairs'), 'Expected ladder or stair descent to occur');
 });
 
 test('PetStateMachine triggers visible disturbed reaction then walks away to a new spot', () => {
@@ -141,7 +184,7 @@ test('PetStateMachine drops safely to nearest surface when window disappears', (
     windows: [],
   });
 
-  const pet = new PetStateMachine({ x: 400, y: 260, rng: seededRng(9) });
+  const pet = new PetStateMachine({ x: 600, y: 260, rng: seededRng(9) });
   pet.surfaceId = 'win_55';
   pet.surfaceKind = 'window';
   pet.state = STATES.SIT;
@@ -174,7 +217,7 @@ test('CharacterRenderer draws all outfits and poses without throwing', () => {
     }
   );
 
-  const states = ['idle', 'walk', 'sit', 'disturbed', 'dragged'];
+  const states = ['idle', 'walk', 'climb', 'fly', 'sit', 'disturbed', 'dragged'];
   for (const state of states) {
     const loadout = WardrobeEngine.randomizeLoadout(manifest, seededRng(state.length));
     CharacterRenderer.drawCharacter(fakeCtx, {
@@ -183,6 +226,7 @@ test('CharacterRenderer draws all outfits and poses without throwing', () => {
       scale: 1,
       facing: state === 'walk' ? -1 : 1,
       state,
+      climbStyle: 'ladder',
       time: 1.25,
       expression: state === 'disturbed' ? 'disturbed_pout' : 'smile',
       puffFx: state === 'disturbed',
@@ -190,4 +234,20 @@ test('CharacterRenderer draws all outfits and poses without throwing', () => {
       loadout,
     });
   }
+  CharacterRenderer.drawClimbStructure(fakeCtx, {
+    state: 'climb',
+    climbStyle: 'ladder',
+    climbStartX: 100,
+    climbStartY: 400,
+    climbEndX: 100,
+    climbEndY: 160,
+  });
+  CharacterRenderer.drawClimbStructure(fakeCtx, {
+    state: 'climb',
+    climbStyle: 'stairs',
+    climbStartX: 100,
+    climbStartY: 160,
+    climbEndX: 320,
+    climbEndY: 420,
+  });
 });

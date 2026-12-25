@@ -173,7 +173,71 @@
     getSurfaces: () => computeSurfaces(),
   };
 
+  // Lightweight synthesized Web Audio cues (zero external files, zero idle CPU!)
+  let audioCtx = null;
+  let lastStepSoundAt = 0;
+  let wasFlyingSound = false;
+
+  function ensureAudioCtx() {
+    if (!settings.soundEnabled) return null;
+    if (!audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      audioCtx = new AC();
+    }
+    if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+    return audioCtx;
+  }
+
+  function playClimbCue(style) {
+    const ac = ensureAudioCtx();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    if (style === 'ladder') {
+      // Soft wooden rung tap
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(290 + Math.random() * 45, t);
+      osc.frequency.exponentialRampToValueAtTime(140, t + 0.065);
+      gain.gain.setValueAtTime(0.055, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.07);
+    } else {
+      // Gentle muffled home-stair footstep
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(155 + Math.random() * 25, t);
+      osc.frequency.exponentialRampToValueAtTime(62, t + 0.085);
+      gain.gain.setValueAtTime(0.075, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + 0.09);
+    }
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(t);
+    osc.stop(t + 0.1);
+  }
+
+  function playFlyWhoosh() {
+    const ac = ensureAudioCtx();
+    if (!ac) return;
+    const t = ac.currentTime;
+    const osc = ac.createOscillator();
+    const gain = ac.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(520, t);
+    osc.frequency.exponentialRampToValueAtTime(280, t + 0.35);
+    gain.gain.setValueAtTime(0.001, t);
+    gain.gain.linearRampToValueAtTime(0.035, t + 0.08);
+    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.36);
+    osc.connect(gain);
+    gain.connect(ac.destination);
+    osc.start(t);
+    osc.stop(t + 0.38);
+  }
+
   let lastFrame = performance.now();
+  let lastDraw = 0;
   function drawBenchGuides(surfaces) {
     if (!settings.showBenchMarkers) return;
     ctx.save();
@@ -203,23 +267,49 @@
     const surfaces = computeSurfaces();
     const snap = pet.update(dt, surfaces);
 
-    ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-    drawBenchGuides(surfaces);
+    // Sound cues while climbing invisibly on stairs/ladder or gliding down
+    if (settings.soundEnabled) {
+      if (snap.state === 'climb') {
+        const intervalMs = snap.climbStyle === 'ladder' ? 270 : 320;
+        if (now - lastStepSoundAt >= intervalMs) {
+          lastStepSoundAt = now;
+          playClimbCue(snap.climbStyle);
+        }
+      }
+      if (snap.state === 'fly' && !wasFlyingSound) {
+        playFlyWhoosh();
+      }
+    }
+    wasFlyingSound = snap.state === 'fly';
 
-    window.CharacterRenderer.drawCharacter(ctx, {
-      x: snap.x,
-      y: snap.y,
-      scale: settings.scale || 1,
-      facing: snap.facing,
-      state: snap.state,
-      time: now / 1000,
-      expression: snap.expression,
-      isBlinking: snap.isBlinking,
-      puffFx: snap.puffFx,
-      fleeing: snap.fleeing,
-      dragTilt: snap.dragTilt,
-      loadout: settings.loadout,
-    });
+    // Adaptive FPS for low battery usage: ~18 FPS when idle/sitting, 60 FPS when moving/reacting
+    const isCalm = snap.state === 'idle' || snap.state === 'sit';
+    const minFrameGap = isCalm ? 54 : 0;
+    if (now - lastDraw >= minFrameGap) {
+      lastDraw = now;
+      ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+      drawBenchGuides(surfaces);
+      // Stairs & ladder stay invisible by default unless the user opts to show them
+      if (settings.showClimbStructures && window.CharacterRenderer.drawClimbStructure) {
+        window.CharacterRenderer.drawClimbStructure(ctx, snap);
+      }
+
+      window.CharacterRenderer.drawCharacter(ctx, {
+        x: snap.x,
+        y: snap.y,
+        scale: settings.scale || 1,
+        facing: snap.facing,
+        state: snap.state,
+        climbStyle: snap.climbStyle,
+        time: now / 1000,
+        expression: snap.expression,
+        isBlinking: snap.isBlinking,
+        puffFx: snap.puffFx,
+        fleeing: snap.fleeing,
+        dragTilt: snap.dragTilt,
+        loadout: settings.loadout,
+      });
+    }
 
     requestAnimationFrame(frame);
   }

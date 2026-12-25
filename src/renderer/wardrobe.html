@@ -15,6 +15,9 @@
       <div class="pose-tabs" id="pose-tabs">
         <button data-pose="walk" class="active">Walk</button>
         <button data-pose="sit">Sit</button>
+        <button data-pose="ladder">Ladder</button>
+        <button data-pose="stairs">Stairs</button>
+        <button data-pose="fly">Fly</button>
         <button data-pose="disturbed">Disturb</button>
       </div>
     </header>
@@ -46,6 +49,18 @@
       <label class="toggle">
         <input id="toggle-benches" type="checkbox" />
         <span>Show wallpaper bench &amp; ledge guides</span>
+      </label>
+      <label class="toggle">
+        <input id="toggle-sound" type="checkbox" checked />
+        <span>Play soft climbing &amp; flying sounds</span>
+      </label>
+      <label class="toggle">
+        <input id="toggle-climb-structures" type="checkbox" />
+        <span>Show visible stairs / ladder while climbing</span>
+      </label>
+      <label class="toggle">
+        <input id="toggle-startup" type="checkbox" />
+        <span>Launch automatically on Windows startup</span>
       </label>
       <div class="quick-commands">
         <button data-cmd="sit-corner" class="btn small">Sit Corner</button>

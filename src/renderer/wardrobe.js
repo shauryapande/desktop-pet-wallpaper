@@ -7,6 +7,9 @@
   const scaleValue = document.getElementById('scale-value');
   const toggleWindows = document.getElementById('toggle-windows');
   const toggleBenches = document.getElementById('toggle-benches');
+  const toggleSound = document.getElementById('toggle-sound');
+  const toggleClimbStructures = document.getElementById('toggle-climb-structures');
+  const toggleStartup = document.getElementById('toggle-startup');
 
   const SLOT_LABELS = {
     top_outfit: 'Top Outfit',
@@ -98,6 +101,9 @@
     scaleValue.textContent = `${(settings.scale || 1).toFixed(2)}x`;
     toggleWindows.checked = Boolean(settings.perchOnWindows);
     toggleBenches.checked = Boolean(settings.showBenchMarkers);
+    if (toggleSound) toggleSound.checked = settings.soundEnabled !== false;
+    if (toggleClimbStructures) toggleClimbStructures.checked = Boolean(settings.showClimbStructures);
+    if (toggleStartup) toggleStartup.checked = Boolean(settings.openAtLogin);
     renderSlots();
   }
 
@@ -142,6 +148,24 @@
     savePatch({ showBenchMarkers: toggleBenches.checked });
   });
 
+  if (toggleSound) {
+    toggleSound.addEventListener('change', () => {
+      savePatch({ soundEnabled: toggleSound.checked });
+    });
+  }
+
+  if (toggleClimbStructures) {
+    toggleClimbStructures.addEventListener('change', () => {
+      savePatch({ showClimbStructures: toggleClimbStructures.checked });
+    });
+  }
+
+  if (toggleStartup) {
+    toggleStartup.addEventListener('change', () => {
+      savePatch({ openAtLogin: toggleStartup.checked });
+    });
+  }
+
   for (const btn of document.querySelectorAll('button[data-cmd]')) {
     btn.addEventListener('click', () => {
       api.sendCommand(btn.dataset.cmd);
@@ -172,12 +196,27 @@
       pCtx.stroke();
     }
 
+    const renderState = previewPose === 'ladder' || previewPose === 'stairs' ? 'climb' : previewPose;
+    const renderClimbStyle = previewPose === 'stairs' ? 'stairs' : 'ladder';
+
+    if (renderState === 'climb' && window.CharacterRenderer.drawClimbStructure) {
+      window.CharacterRenderer.drawClimbStructure(pCtx, {
+        state: 'climb',
+        climbStyle: renderClimbStyle,
+        climbStartX: renderClimbStyle === 'stairs' ? w / 2 - 58 : w / 2,
+        climbStartY: 196,
+        climbEndX: renderClimbStyle === 'stairs' ? w / 2 + 58 : w / 2,
+        climbEndY: 70,
+      });
+    }
+
     window.CharacterRenderer.drawCharacter(pCtx, {
       x: w / 2,
-      y: previewPose === 'sit' ? 168 : 186,
-      scale: 1.38,
+      y: previewPose === 'sit' ? 168 : renderState === 'climb' ? 156 : 186,
+      scale: renderState === 'climb' ? 1.15 : 1.38,
       facing: 1,
-      state: previewPose,
+      state: renderState,
+      climbStyle: renderClimbStyle,
       time: now / 1000,
       expression: previewPose === 'disturbed' ? 'disturbed_pout' : 'smile',
       puffFx: previewPose === 'disturbed',

@@ -14,9 +14,10 @@ const {
 const WardrobeEngine = require('../core/wardrobe-engine');
 
 const REPO_ROOT = path.resolve(__dirname, '..', '..');
-const MANIFEST_PATH = path.join(REPO_ROOT, 'wardrobe', 'manifest.json');
-const BENCHES_PATH = path.join(REPO_ROOT, 'wardrobe', 'benches.json');
-const SCANNER_SCRIPT = path.join(__dirname, 'window-scanner.ps1');
+const RESOURCE_ROOT = app.isPackaged ? process.resourcesPath : REPO_ROOT;
+const MANIFEST_PATH = path.join(RESOURCE_ROOT, 'wardrobe', 'manifest.json');
+const BENCHES_PATH = path.join(RESOURCE_ROOT, 'wardrobe', 'benches.json');
+const SCANNER_SCRIPT = path.join(RESOURCE_ROOT, 'src', 'main', 'window-scanner.ps1');
 
 const SMOKE_TEST = process.argv.includes('--smoke-test');
 
@@ -51,6 +52,9 @@ function loadConfig() {
     scale: 1.0,
     perchOnWindows: true,
     showBenchMarkers: false,
+    showClimbStructures: false,
+    soundEnabled: true,
+    openAtLogin: false,
     loadout: WardrobeEngine.buildDefaultLoadout(manifest),
   };
 
@@ -67,10 +71,27 @@ function loadConfig() {
         typeof saved.showBenchMarkers === 'boolean'
           ? saved.showBenchMarkers
           : false,
+      showClimbStructures:
+        typeof saved.showClimbStructures === 'boolean'
+          ? saved.showClimbStructures
+          : false,
+      soundEnabled:
+        typeof saved.soundEnabled === 'boolean' ? saved.soundEnabled : true,
+      openAtLogin:
+        typeof saved.openAtLogin === 'boolean' ? saved.openAtLogin : false,
       loadout: WardrobeEngine.sanitizeLoadout(manifest, saved.loadout),
     };
   } else {
     settings = defaultSettings;
+  }
+}
+
+function applyLoginSetting() {
+  if (!app.isPackaged) return;
+  try {
+    app.setLoginItemSettings({ openAtLogin: Boolean(settings.openAtLogin) });
+  } catch (err) {
+    console.warn('Could not update login item setting:', err.message);
   }
 }
 
@@ -161,6 +182,37 @@ function buildContextMenu() {
       checked: settings.showBenchMarkers,
       click: (item) => {
         settings.showBenchMarkers = item.checked;
+        persistSettings();
+        broadcastState();
+      },
+    },
+    {
+      label: 'Climbing & Flying Sound Effects',
+      type: 'checkbox',
+      checked: settings.soundEnabled,
+      click: (item) => {
+        settings.soundEnabled = item.checked;
+        persistSettings();
+        broadcastState();
+      },
+    },
+    {
+      label: 'Show Visible Stairs / Ladder',
+      type: 'checkbox',
+      checked: settings.showClimbStructures,
+      click: (item) => {
+        settings.showClimbStructures = item.checked;
+        persistSettings();
+        broadcastState();
+      },
+    },
+    {
+      label: 'Launch on Windows Startup',
+      type: 'checkbox',
+      checked: settings.openAtLogin,
+      click: (item) => {
+        settings.openAtLogin = item.checked;
+        applyLoginSetting();
         persistSettings();
         broadcastState();
       },
@@ -316,6 +368,16 @@ function registerIpc() {
       }
       if (typeof patch.showBenchMarkers === 'boolean') {
         settings.showBenchMarkers = patch.showBenchMarkers;
+      }
+      if (typeof patch.showClimbStructures === 'boolean') {
+        settings.showClimbStructures = patch.showClimbStructures;
+      }
+      if (typeof patch.soundEnabled === 'boolean') {
+        settings.soundEnabled = patch.soundEnabled;
+      }
+      if (typeof patch.openAtLogin === 'boolean') {
+        settings.openAtLogin = patch.openAtLogin;
+        applyLoginSetting();
       }
       if (patch.loadout) {
         settings.loadout = WardrobeEngine.sanitizeLoadout(manifest, patch.loadout);
@@ -483,7 +545,8 @@ if (!singleLock) {
     createOverlayWindow();
     createTray();
     scanOpenWindows();
-    scanTimer = setInterval(scanOpenWindows, 1500);
+    // Battery-friendly 3.5s window-ledge polling interval
+    scanTimer = setInterval(scanOpenWindows, 3500);
 
     if (SMOKE_TEST) {
       runSmokeTest();

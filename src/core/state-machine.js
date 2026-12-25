@@ -20,6 +20,8 @@
   const STATES = {
     IDLE: 'idle',
     WALK: 'walk',
+    CLIMB: 'climb',
+    FLY: 'fly',
     SIT: 'sit',
     DISTURBED: 'disturbed',
     DRAGGED: 'dragged',
@@ -53,6 +55,12 @@
       this.expression = 'smile';
       this.puffFx = false;
       this.dragVx = 0;
+      this.climbStyle = null; // 'ladder' | 'stairs'
+      this.pendingClimbStyle = null;
+      this.climbStartX = this.x;
+      this.climbStartY = this.y;
+      this.climbEndX = this.x;
+      this.climbEndY = this.y;
     }
 
     getSnapshot() {
@@ -71,6 +79,11 @@
         stateTime: this.stateTime,
         disturbedCount: this.disturbedCount,
         dragTilt: Math.max(-0.35, Math.min(0.35, this.dragVx * 0.0008)),
+        climbStyle: this.climbStyle,
+        climbStartX: this.climbStartX,
+        climbStartY: this.climbStartY,
+        climbEndX: this.climbEndX,
+        climbEndY: this.climbEndY,
       };
     }
 
@@ -82,6 +95,9 @@
       if (nextState !== STATES.DISTURBED) {
         this.puffFx = false;
       }
+      if (nextState !== STATES.CLIMB) {
+        this.climbStyle = null;
+      }
       if (nextState === STATES.DISTURBED) {
         this.expression = 'disturbed_pout';
         this.puffFx = true;
@@ -89,6 +105,8 @@
         this.expression = this.rng() < 0.35 ? 'sleepy' : 'smile';
       } else if (nextState === STATES.DRAGGED) {
         this.expression = 'surprised';
+      } else if (nextState === STATES.CLIMB || nextState === STATES.FLY) {
+        this.expression = this.fleeing ? 'disturbed_pout' : 'smile';
       } else if (nextState === STATES.WALK && this.fleeing) {
         this.expression = 'disturbed_pout';
       } else {
@@ -200,11 +218,23 @@
         surfaceId: chosen.id,
         surfaceKind: chosen.kind,
         thenSit: chosen.kind !== 'floor' || this.rng() < 0.65,
+        climbStyle: this.rng() < 0.5 ? 'ladder' : 'stairs',
+        downStyle: (() => {
+          const r = this.rng();
+          return r < 0.42 ? 'fly' : r < 0.72 ? 'stairs' : 'ladder';
+        })(),
       };
     }
 
     _keepGrounded(surfaces) {
-      if (this.state === STATES.DRAGGED || this.state === STATES.FALL) return;
+      if (
+        this.state === STATES.DRAGGED ||
+        this.state === STATES.FALL ||
+        this.state === STATES.CLIMB ||
+        this.state === STATES.FLY
+      ) {
+        return;
+      }
       const current = surfaces.find((s) => s.id === this.surfaceId);
       if (current && this.x >= current.x1 - 24 && this.x <= current.x2 + 24) {
         // Smoothly follow moving windows!
@@ -296,6 +326,54 @@
         // Gently keep puffFx visible at the start of fleeing
         this.puffFx = this.fleeing && this.stateTime < 0.7;
 
+        // If target surface is noticeably higher OR lower:
+        // - Going UP: random 'ladder' or 'stairs'
+        // - Going DOWN: random 'fly', 'stairs', or 'ladder'
+        if (Math.abs(dy) > 18) {
+          if (dy > 18 && target.downStyle === 'fly') {
+            this.climbStartX = this.x;
+            this.climbStartY = this.y;
+            this.climbEndX = target.x;
+            this.climbEndY = target.y;
+            this.facing = target.x >= this.x ? 1 : -1;
+            this._enterState(STATES.FLY, 14);
+            return this.getSnapshot();
+          }
+
+          const tripStyle = dy > 18 && target.downStyle && target.downStyle !== 'fly'
+            ? target.downStyle
+            : (target.climbStyle || 'ladder');
+          if (tripStyle === 'stairs') {
+            this.climbStyle = 'stairs';
+            this.climbStartX = this.x;
+            this.climbStartY = this.y;
+            this.climbEndX = target.x;
+            this.climbEndY = target.y;
+            this.facing = target.x >= this.x ? 1 : -1;
+            this._enterState(STATES.CLIMB, 14);
+            this.climbStyle = 'stairs';
+            return this.getSnapshot();
+          }
+
+          // Ladder: walk horizontally to align with target first, then climb/descend rung-over-rung vertically
+          const horizDx = target.x - this.x;
+          if (Math.abs(horizDx) > speed * safeDt + 6) {
+            this.x += Math.sign(horizDx) * speed * safeDt;
+            this.facing = horizDx > 0 ? 1 : -1;
+            this.hopOffset = 0;
+            return this.getSnapshot();
+          }
+          this.x = target.x;
+          this.climbStartX = target.x;
+          this.climbStartY = this.y;
+          this.climbEndX = target.x;
+          this.climbEndY = target.y;
+          this.facing = 1;
+          this._enterState(STATES.CLIMB, 14);
+          this.climbStyle = 'ladder';
+          return this.getSnapshot();
+        }
+
         if (dist <= speed * safeDt + 4 || this.stateTime >= this.stateDuration) {
           this.x = target.x;
           this.y = target.y;
@@ -311,17 +389,92 @@
           }
         } else {
           const step = speed * safeDt;
-          // Walk horizontally along the current surface when near same height,
-          // otherwise glide smoothly (cute little hop-jump) to the target window/bench ledge!
           this.x += (dx / dist) * step;
           this.y += (dy / dist) * step;
           if (Math.abs(dx) > 1) {
             this.facing = dx > 0 ? 1 : -1;
           }
-          if (Math.abs(dy) > 10) {
-            this.hopOffset = -Math.sin(Math.min(1, this.stateTime * 2) * Math.PI) * 10;
+          this.hopOffset = 0;
+        }
+        return this.getSnapshot();
+      }
+
+      if (this.state === STATES.FLY) {
+        if (!this.target) {
+          this._enterState(STATES.FALL, Infinity);
+          return this.getSnapshot();
+        }
+        const totalDx = this.climbEndX - this.climbStartX;
+        const totalDy = this.climbEndY - this.climbStartY;
+        const totalDist = Math.max(1, Math.hypot(totalDx, totalDy));
+        const flySpeed = this.fleeing ? 200 : 125;
+        const duration = Math.max(0.45, totalDist / flySpeed);
+        const t = Math.min(1, this.stateTime / duration);
+        // Smooth ease-in-out glide with gentle airy float curve
+        const ease = t * t * (3 - 2 * t);
+        this.x = this.climbStartX + totalDx * ease;
+        this.y = this.climbStartY + totalDy * ease;
+        this.hopOffset = Math.sin(t * Math.PI * 3) * 6;
+        if (Math.abs(totalDx) > 2) this.facing = totalDx >= 0 ? 1 : -1;
+        this.puffFx = this.fleeing && this.stateTime < 0.7;
+
+        if (t >= 1 || this.stateTime >= this.stateDuration) {
+          this.x = this.target.x;
+          this.y = this.target.y;
+          this.surfaceId = this.target.surfaceId;
+          this.surfaceKind = this.target.surfaceKind;
+          const wasFleeing = this.fleeing;
+          const shouldSit = this.target.thenSit || wasFleeing;
+          this.fleeing = false;
+          this.target = null;
+          if (shouldSit) {
+            this._enterState(STATES.SIT, 4.5 + this.rng() * 6.5);
           } else {
-            this.hopOffset = 0;
+            this._enterState(STATES.IDLE, 1.8 + this.rng() * 3.2);
+          }
+        }
+        return this.getSnapshot();
+      }
+
+      if (this.state === STATES.CLIMB) {
+        if (!this.target) {
+          this._enterState(STATES.FALL, Infinity);
+          return this.getSnapshot();
+        }
+        const totalDx = this.climbEndX - this.climbStartX;
+        const totalDy = this.climbEndY - this.climbStartY;
+        const totalDist = Math.max(1, Math.hypot(totalDx, totalDy));
+        const climbSpeed = this.fleeing ? 128 : this.climbStyle === 'stairs' ? 92 : 76;
+        const duration = Math.max(0.4, totalDist / climbSpeed);
+        const t = Math.min(1, this.stateTime / duration);
+
+        this.puffFx = this.fleeing && this.stateTime < 0.7;
+        this.x = this.climbStartX + totalDx * t;
+        this.y = this.climbStartY + totalDy * t;
+
+        if (this.climbStyle === 'stairs') {
+          // Cute step-by-step lift bob matching the home staircase steps
+          const stepCount = Math.max(4, Math.min(14, Math.round(Math.abs(totalDy) / 28)));
+          const stepPhase = (t * stepCount) % 1;
+          this.hopOffset = -Math.sin(stepPhase * Math.PI) * 5;
+          if (Math.abs(totalDx) > 2) this.facing = totalDx >= 0 ? 1 : -1;
+        } else {
+          this.hopOffset = 0;
+        }
+
+        if (t >= 1 || this.stateTime >= this.stateDuration) {
+          this.x = this.target.x;
+          this.y = this.target.y;
+          this.surfaceId = this.target.surfaceId;
+          this.surfaceKind = this.target.surfaceKind;
+          const wasFleeing = this.fleeing;
+          const shouldSit = this.target.thenSit || wasFleeing;
+          this.fleeing = false;
+          this.target = null;
+          if (shouldSit) {
+            this._enterState(STATES.SIT, 4.5 + this.rng() * 6.5);
+          } else {
+            this._enterState(STATES.IDLE, 1.8 + this.rng() * 3.2);
           }
         }
         return this.getSnapshot();
