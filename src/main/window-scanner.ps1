@@ -1,0 +1,121 @@
+param(
+  [int]$ExcludePid = 0
+)
+
+Add-Type -TypeDefinition @"
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+using System.Text;
+
+public class WinScanner {
+  public delegate bool EnumWindowsProc(IntPtr hWnd, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  public static extern bool EnumWindows(EnumWindowsProc lpEnumFunc, IntPtr lParam);
+
+  [DllImport("user32.dll")]
+  public static extern bool IsWindowVisible(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  public static extern bool IsIconic(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  public static extern int GetWindowText(IntPtr hWnd, StringBuilder lpString, int nMaxCount);
+
+  [DllImport("user32.dll")]
+  public static extern int GetWindowTextLength(IntPtr hWnd);
+
+  [DllImport("user32.dll")]
+  public static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint lpdwProcessId);
+
+  [DllImport("user32.dll")]
+  public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
+
+  [DllImport("dwmapi.dll")]
+  public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
+
+  [DllImport("dwmapi.dll")]
+  public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out int pvAttribute, int cbAttribute);
+
+  [DllImport("user32.dll")]
+  public static extern int GetWindowLong(IntPtr hWnd, int nIndex);
+
+  [StructLayout(LayoutKind.Sequential)]
+  public struct RECT {
+    public int Left;
+    public int Top;
+    public int Right;
+    public int Bottom;
+  }
+
+  public class WinInfo {
+    public long hwnd;
+    public string title;
+    public int left;
+    public int top;
+    public int right;
+    public int bottom;
+  }
+
+  public static List<WinInfo> GetTopLevelWindows(int excludePid) {
+    var list = new List<WinInfo>();
+    const int DWMWA_EXTENDED_FRAME_BOUNDS = 9;
+    const int DWMWA_CLOAKED = 14;
+    const int GWL_EXSTYLE = -20;
+    const int WS_EX_TOOLWINDOW = 0x00000080;
+
+    EnumWindows((hWnd, lParam) => {
+      if (!IsWindowVisible(hWnd) || IsIconic(hWnd)) return true;
+
+      int exStyle = GetWindowLong(hWnd, GWL_EXSTYLE);
+      if ((exStyle & WS_EX_TOOLWINDOW) != 0) return true;
+
+      uint pid = 0;
+      GetWindowThreadProcessId(hWnd, out pid);
+      if (excludePid > 0 && pid == (uint)excludePid) return true;
+
+      int cloaked = 0;
+      if (DwmGetWindowAttribute(hWnd, DWMWA_CLOAKED, out cloaked, sizeof(int)) == 0 && cloaked != 0) {
+        return true;
+      }
+
+      int len = GetWindowTextLength(hWnd);
+      if (len <= 0) return true;
+      var sb = new StringBuilder(len + 1);
+      GetWindowText(hWnd, sb, sb.Capacity);
+      string title = sb.ToString();
+      if (string.IsNullOrWhiteSpace(title)) return true;
+      if (title == "Program Manager" || title == "Settings") return true;
+
+      RECT r;
+      if (DwmGetWindowAttribute(hWnd, DWMWA_EXTENDED_FRAME_BOUNDS, out r, Marshal.SizeOf(typeof(RECT))) != 0) {
+        if (!GetWindowRect(hWnd, out r)) return true;
+      }
+
+      int width = r.Right - r.Left;
+      int height = r.Bottom - r.Top;
+      if (width < 120 || height < 80) return true;
+
+      list.Add(new WinInfo {
+        hwnd = hWnd.ToInt64(),
+        title = title,
+        left = r.Left,
+        top = r.Top,
+        right = r.Right,
+        bottom = r.Bottom
+      });
+      return true;
+    }, IntPtr.Zero);
+
+    return list;
+  }
+}
+"@
+
+$wins = [WinScanner]::GetTopLevelWindows($ExcludePid)
+if ($null -eq $wins -or $wins.Count -eq 0) {
+  Write-Output "[]"
+} else {
+  ConvertTo-Json -InputObject @($wins) -Compress
+}

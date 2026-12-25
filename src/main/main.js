@@ -1,0 +1,503 @@
+const path = require('path');
+const fs = require('fs');
+const { execFile } = require('child_process');
+const {
+  app,
+  BrowserWindow,
+  Menu,
+  Tray,
+  ipcMain,
+  screen,
+  nativeImage,
+} = require('electron');
+
+const WardrobeEngine = require('../core/wardrobe-engine');
+
+const REPO_ROOT = path.resolve(__dirname, '..', '..');
+const MANIFEST_PATH = path.join(REPO_ROOT, 'wardrobe', 'manifest.json');
+const BENCHES_PATH = path.join(REPO_ROOT, 'wardrobe', 'benches.json');
+const SCANNER_SCRIPT = path.join(__dirname, 'window-scanner.ps1');
+
+const SMOKE_TEST = process.argv.includes('--smoke-test');
+
+let overlayWindow = null;
+let wardrobeWindow = null;
+let tray = null;
+let scanTimer = null;
+let scanning = false;
+let manifest = null;
+let benches = [];
+let settings = null;
+let latestWindows = [];
+
+function readJsonSafe(filePath, fallback) {
+  try {
+    return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+  } catch {
+    return fallback;
+  }
+}
+
+function getSettingsPath() {
+  return path.join(app.getPath('userData'), 'settings.json');
+}
+
+function loadConfig() {
+  manifest = readJsonSafe(MANIFEST_PATH, { slots: {}, defaultLoadout: {} });
+  const benchFile = readJsonSafe(BENCHES_PATH, { benches: [] });
+  benches = Array.isArray(benchFile.benches) ? benchFile.benches : [];
+
+  const defaultSettings = {
+    scale: 1.0,
+    perchOnWindows: true,
+    showBenchMarkers: false,
+    loadout: WardrobeEngine.buildDefaultLoadout(manifest),
+  };
+
+  const saved = readJsonSafe(getSettingsPath(), null);
+  if (saved && typeof saved === 'object') {
+    settings = {
+      scale:
+        typeof saved.scale === 'number'
+          ? Math.max(0.65, Math.min(1.6, saved.scale))
+          : 1.0,
+      perchOnWindows:
+        typeof saved.perchOnWindows === 'boolean' ? saved.perchOnWindows : true,
+      showBenchMarkers:
+        typeof saved.showBenchMarkers === 'boolean'
+          ? saved.showBenchMarkers
+          : false,
+      loadout: WardrobeEngine.sanitizeLoadout(manifest, saved.loadout),
+    };
+  } else {
+    settings = defaultSettings;
+  }
+}
+
+function persistSettings() {
+  try {
+    fs.mkdirSync(app.getPath('userData'), { recursive: true });
+    fs.writeFileSync(getSettingsPath(), JSON.stringify(settings, null, 2), 'utf8');
+  } catch (err) {
+    console.error('Failed to persist settings:', err);
+  }
+}
+
+function getPrimaryWorkArea() {
+  const display = screen.getPrimaryDisplay();
+  return display.workArea;
+}
+
+function broadcastState() {
+  const payload = {
+    manifest,
+    settings,
+    benches,
+    workArea: getPrimaryWorkArea(),
+  };
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send('pet:state-updated', payload);
+  }
+  if (wardrobeWindow && !wardrobeWindow.isDestroyed()) {
+    wardrobeWindow.webContents.send('pet:state-updated', payload);
+  }
+}
+
+function sendCommand(cmd, payload) {
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send('pet:command', { cmd, payload });
+  }
+}
+
+function createTrayIcon() {
+  // Tiny cute terracotta-scarf & cream dot 16x16 SVG -> nativeImage
+  const svg = [
+    '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">',
+    '<circle cx="16" cy="14" r="10" fill="#6F4C3A"/>',
+    '<circle cx="16" cy="15" r="7" fill="#FFE6D5"/>',
+    '<circle cx="13.5" cy="14.5" r="1.3" fill="#4A352A"/>',
+    '<circle cx="18.5" cy="14.5" r="1.3" fill="#4A352A"/>',
+    '<rect x="9" y="21" width="14" height="5" rx="2.5" fill="#B85442"/>',
+    '<rect x="10" y="25" width="12" height="5" rx="2" fill="#EAE0CF"/>',
+    '</svg>',
+  ].join('');
+  const dataUrl = 'data:image/svg+xml;base64,' + Buffer.from(svg).toString('base64');
+  return nativeImage.createFromDataURL(dataUrl);
+}
+
+function buildContextMenu() {
+  return Menu.buildFromTemplate([
+    { label: 'Walking Girl — Desktop Pet', enabled: false },
+    { type: 'separator' },
+    { label: 'Open Wardrobe Customizer...', click: () => openWardrobeWindow() },
+    { type: 'separator' },
+    { label: 'Disturb Her!', click: () => sendCommand('disturb') },
+    { label: 'Sit on a Screen Corner', click: () => sendCommand('sit-corner') },
+    { label: 'Sit on an App Window', click: () => sendCommand('sit-window') },
+    { label: 'Sit on a Wallpaper Bench', click: () => sendCommand('sit-bench') },
+    { label: 'Walk Around', click: () => sendCommand('walk') },
+    { type: 'separator' },
+    {
+      label: 'Perch on Open Windows',
+      type: 'checkbox',
+      checked: settings.perchOnWindows,
+      click: (item) => {
+        settings.perchOnWindows = item.checked;
+        persistSettings();
+        if (!item.checked) {
+          latestWindows = [];
+          if (overlayWindow && !overlayWindow.isDestroyed()) {
+            overlayWindow.webContents.send('pet:windows-updated', []);
+          }
+        } else {
+          scanOpenWindows();
+        }
+        broadcastState();
+      },
+    },
+    {
+      label: 'Show Wallpaper Bench Guides',
+      type: 'checkbox',
+      checked: settings.showBenchMarkers,
+      click: (item) => {
+        settings.showBenchMarkers = item.checked;
+        persistSettings();
+        broadcastState();
+      },
+    },
+    { type: 'separator' },
+    { label: 'Quit Walking Girl', click: () => app.quit() },
+  ]);
+}
+
+function createOverlayWindow() {
+  const wa = getPrimaryWorkArea();
+  overlayWindow = new BrowserWindow({
+    x: wa.x,
+    y: wa.y,
+    width: wa.width,
+    height: wa.height,
+    transparent: true,
+    frame: false,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    movable: false,
+    focusable: false,
+    hasShadow: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  overlayWindow.setAlwaysOnTop(true, 'screen-saver');
+  overlayWindow.setIgnoreMouseEvents(true, { forward: true });
+  overlayWindow.loadFile(path.join(REPO_ROOT, 'src', 'renderer', 'index.html'));
+
+  overlayWindow.once('ready-to-show', () => {
+    overlayWindow.showInactive();
+  });
+
+  overlayWindow.on('closed', () => {
+    overlayWindow = null;
+  });
+
+  // Reposition if screen resolution or taskbar changes
+  screen.on('display-metrics-changed', () => {
+    if (!overlayWindow || overlayWindow.isDestroyed()) return;
+    const nextWa = getPrimaryWorkArea();
+    overlayWindow.setBounds(nextWa);
+    broadcastState();
+  });
+}
+
+function openWardrobeWindow() {
+  if (wardrobeWindow && !wardrobeWindow.isDestroyed()) {
+    wardrobeWindow.show();
+    wardrobeWindow.focus();
+    return;
+  }
+
+  wardrobeWindow = new BrowserWindow({
+    width: 440,
+    height: 670,
+    title: 'Walking Girl — Wardrobe Customizer',
+    resizable: true,
+    minWidth: 380,
+    minHeight: 540,
+    autoHideMenuBar: true,
+    backgroundColor: '#FAF5EE',
+    icon: createTrayIcon(),
+    webPreferences: {
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false,
+      sandbox: false,
+    },
+  });
+
+  wardrobeWindow.loadFile(path.join(REPO_ROOT, 'src', 'renderer', 'wardrobe.html'));
+  wardrobeWindow.on('closed', () => {
+    wardrobeWindow = null;
+  });
+}
+
+function scanOpenWindows() {
+  if (scanning || !settings || !settings.perchOnWindows || process.platform !== 'win32') {
+    return;
+  }
+  scanning = true;
+  const wa = getPrimaryWorkArea();
+  execFile(
+    'powershell.exe',
+    [
+      '-NoProfile',
+      '-NonInteractive',
+      '-ExecutionPolicy',
+      'Bypass',
+      '-File',
+      SCANNER_SCRIPT,
+      '-ExcludePid',
+      String(process.pid),
+    ],
+    { timeout: 4000, windowsHide: true },
+    (err, stdout) => {
+      scanning = false;
+      if (err || !stdout) return;
+      try {
+        const parsed = JSON.parse(stdout.trim());
+        const arr = Array.isArray(parsed) ? parsed : [parsed];
+        // Filter out huge full-screen/maximized backgrounds and keep crisp ledges
+        const filtered = arr.filter((w) => {
+          if (!w) return false;
+          const width = w.right - w.left;
+          const height = w.bottom - w.top;
+          return width >= 140 && height >= 90 && w.top >= wa.y + 40 && w.top <= wa.y + wa.height - 50;
+        });
+        latestWindows = filtered;
+        if (overlayWindow && !overlayWindow.isDestroyed()) {
+          overlayWindow.webContents.send('pet:windows-updated', latestWindows);
+        }
+      } catch {
+        // Ignore transient parse errors
+      }
+    }
+  );
+}
+
+function registerIpc() {
+  ipcMain.handle('pet:get-initial-state', () => ({
+    manifest,
+    settings,
+    benches,
+    windows: latestWindows,
+    workArea: getPrimaryWorkArea(),
+  }));
+
+  ipcMain.handle('pet:save-settings', (_event, patch) => {
+    if (patch && typeof patch === 'object') {
+      if (typeof patch.scale === 'number') {
+        settings.scale = Math.max(0.65, Math.min(1.6, patch.scale));
+      }
+      if (typeof patch.perchOnWindows === 'boolean') {
+        settings.perchOnWindows = patch.perchOnWindows;
+        if (!settings.perchOnWindows) {
+          latestWindows = [];
+          if (overlayWindow && !overlayWindow.isDestroyed()) {
+            overlayWindow.webContents.send('pet:windows-updated', []);
+          }
+        } else {
+          scanOpenWindows();
+        }
+      }
+      if (typeof patch.showBenchMarkers === 'boolean') {
+        settings.showBenchMarkers = patch.showBenchMarkers;
+      }
+      if (patch.loadout) {
+        settings.loadout = WardrobeEngine.sanitizeLoadout(manifest, patch.loadout);
+      }
+      persistSettings();
+      broadcastState();
+    }
+    return { manifest, settings, benches, workArea: getPrimaryWorkArea() };
+  });
+
+  ipcMain.handle('pet:save-benches', (_event, nextBenches) => {
+    if (Array.isArray(nextBenches)) {
+      benches = nextBenches
+        .filter((b) => b && typeof b.xRatio === 'number' && typeof b.yRatio === 'number')
+        .map((b, idx) => ({
+          id: typeof b.id === 'string' && b.id ? b.id : `bench_${idx + 1}`,
+          label: typeof b.label === 'string' && b.label ? b.label : `Wallpaper Spot ${idx + 1}`,
+          xRatio: Math.max(0.02, Math.min(0.92, b.xRatio)),
+          yRatio: Math.max(0.1, Math.min(0.98, b.yRatio)),
+          widthRatio: Math.max(0.08, Math.min(0.4, typeof b.widthRatio === 'number' ? b.widthRatio : 0.14)),
+        }));
+      try {
+        fs.writeFileSync(
+          BENCHES_PATH,
+          JSON.stringify(
+            {
+              description:
+                'Normalized wallpaper anchor spots (0..1 relative to primary work area) where the character can sit.',
+              benches,
+            },
+            null,
+            2
+          ),
+          'utf8'
+        );
+      } catch (err) {
+        console.error('Failed to save benches:', err);
+      }
+      broadcastState();
+    }
+    return benches;
+  });
+
+  ipcMain.on('pet:set-ignore-mouse', (_event, ignore) => {
+    if (!overlayWindow || overlayWindow.isDestroyed()) return;
+    overlayWindow.setIgnoreMouseEvents(Boolean(ignore), { forward: true });
+  });
+
+  ipcMain.on('pet:open-wardrobe', () => {
+    openWardrobeWindow();
+  });
+
+  ipcMain.on('pet:show-context-menu', () => {
+    const menu = buildContextMenu();
+    menu.popup({ window: overlayWindow || undefined });
+  });
+
+  ipcMain.on('pet:command', (_event, data) => {
+    if (data && data.cmd) {
+      sendCommand(data.cmd, data.payload);
+    }
+  });
+}
+
+function createTray() {
+  try {
+    tray = new Tray(createTrayIcon());
+    tray.setToolTip('Walking Girl — Desktop Pet');
+    tray.on('click', () => openWardrobeWindow());
+    tray.on('right-click', () => {
+      tray.popUpContextMenu(buildContextMenu());
+    });
+  } catch (err) {
+    console.warn('Tray creation skipped:', err.message);
+  }
+}
+
+async function runSmokeTest() {
+  const errors = [];
+  const attachListeners = (win, label) => {
+    win.webContents.on('console-message', (details) => {
+      if (details && (details.level === 'error' || details.level >= 3)) {
+        errors.push(`${label} console error: ${details.message}`);
+      }
+    });
+    win.webContents.on('render-process-gone', (_e, details) => {
+      errors.push(`${label} crashed: ${details.reason}`);
+    });
+  };
+
+  attachListeners(overlayWindow, 'overlay');
+  openWardrobeWindow();
+  attachListeners(wardrobeWindow, 'wardrobe');
+
+  await new Promise((resolve) => setTimeout(resolve, 2500));
+
+  try {
+    const overlayCheck = await overlayWindow.webContents.executeJavaScript(`
+      (() => {
+        const canvas = document.getElementById('pet-canvas');
+        return {
+          hasCanvas: !!canvas,
+          width: canvas ? canvas.width : 0,
+          height: canvas ? canvas.height : 0,
+          hasCharacterRenderer: !!window.CharacterRenderer,
+          hasStateMachine: !!window.PetStateMachine,
+          state: window.__petDebug ? window.__petDebug.getSnapshot() : null,
+        };
+      })()
+    `);
+
+    // Trigger disturb reaction and verify state flips immediately!
+    const afterDisturb = await overlayWindow.webContents.executeJavaScript(`
+      (() => {
+        window.__petDebug.disturb();
+        return window.__petDebug.getSnapshot();
+      })()
+    `);
+
+    const wardrobeCheck = await wardrobeWindow.webContents.executeJavaScript(`
+      (() => ({
+        hasPreview: !!document.getElementById('preview-canvas'),
+        slotCount: document.querySelectorAll('.slot-card').length,
+      }))()
+    `);
+
+    console.log('SMOKE_OVERLAY:', JSON.stringify(overlayCheck));
+    console.log('SMOKE_DISTURB:', JSON.stringify(afterDisturb));
+    console.log('SMOKE_WARDROBE:', JSON.stringify(wardrobeCheck));
+
+    if (!overlayCheck.hasCanvas || !overlayCheck.hasCharacterRenderer || !overlayCheck.hasStateMachine) {
+      errors.push('Overlay missing required canvas/modules');
+    }
+    if (!afterDisturb || afterDisturb.state !== 'disturbed' || !afterDisturb.puffFx) {
+      errors.push('Disturbed reaction failed to trigger puff FX and state');
+    }
+    if (!wardrobeCheck.hasPreview || wardrobeCheck.slotCount < 4) {
+      errors.push('Wardrobe window missing preview canvas or modular slots');
+    }
+  } catch (err) {
+    errors.push(`Smoke JS error: ${err.message}`);
+  }
+
+  if (errors.length > 0) {
+    console.error('SMOKE_FAILED:', errors.join(' | '));
+    app.exit(1);
+    return;
+  }
+
+  console.log('SMOKE_PASSED: All checks succeeded with zero errors.');
+  app.exit(0);
+}
+
+const singleLock = SMOKE_TEST ? true : app.requestSingleInstanceLock();
+if (!singleLock) {
+  app.quit();
+} else {
+  app.on('second-instance', () => {
+    openWardrobeWindow();
+  });
+
+  app.whenReady().then(() => {
+    loadConfig();
+    registerIpc();
+    createOverlayWindow();
+    createTray();
+    scanOpenWindows();
+    scanTimer = setInterval(scanOpenWindows, 1500);
+
+    if (SMOKE_TEST) {
+      runSmokeTest();
+    }
+  });
+
+  app.on('before-quit', () => {
+    if (scanTimer) clearInterval(scanTimer);
+  });
+
+  app.on('window-all-closed', (e) => {
+    // Keep alive in tray on Windows
+    if (!SMOKE_TEST) {
+      e.preventDefault();
+    }
+  });
+}

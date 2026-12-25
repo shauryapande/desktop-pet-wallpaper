@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Walking Girl — Wardrobe Customizer</title>
+  <link rel="stylesheet" href="wardrobe.css" />
+</head>
+<body>
+  <div class="app">
+    <header class="header">
+      <div>
+        <h1>Walking Girl</h1>
+        <p class="subtitle">Modular mix-and-match wardrobe &amp; behavior</p>
+      </div>
+      <div class="pose-tabs" id="pose-tabs">
+        <button data-pose="walk" class="active">Walk</button>
+        <button data-pose="sit">Sit</button>
+        <button data-pose="disturbed">Disturb</button>
+      </div>
+    </header>
+
+    <section class="preview-card">
+      <canvas id="preview-canvas" width="360" height="210"></canvas>
+      <div class="preview-actions">
+        <button id="btn-randomize" class="btn secondary">Randomize</button>
+        <button id="btn-reset" class="btn secondary">Default Knit</button>
+        <button id="btn-disturb" class="btn accent">Poke Her!</button>
+      </div>
+    </section>
+
+    <section class="controls">
+      <h2>Mix &amp; Match Layers</h2>
+      <div id="slots-container" class="slots-grid"></div>
+    </section>
+
+    <section class="controls">
+      <h2>Desktop Behavior</h2>
+      <div class="behavior-row">
+        <label for="scale-range">Character Size: <span id="scale-value">1.0x</span></label>
+        <input id="scale-range" type="range" min="0.7" max="1.5" step="0.05" value="1.0" />
+      </div>
+      <label class="toggle">
+        <input id="toggle-windows" type="checkbox" checked />
+        <span>Allow sitting on open app windows</span>
+      </label>
+      <label class="toggle">
+        <input id="toggle-benches" type="checkbox" />
+        <span>Show wallpaper bench &amp; ledge guides</span>
+      </label>
+      <div class="quick-commands">
+        <button data-cmd="sit-corner" class="btn small">Sit Corner</button>
+        <button data-cmd="sit-window" class="btn small">Sit Window</button>
+        <button data-cmd="sit-bench" class="btn small">Sit Bench</button>
+        <button data-cmd="walk" class="btn small">Walk</button>
+      </div>
+    </section>
+  </div>
+
+  <script src="../core/wardrobe-engine.js"></script>
+  <script src="character-renderer.js"></script>
+  <script src="wardrobe.js"></script>
+</body>
+</html>

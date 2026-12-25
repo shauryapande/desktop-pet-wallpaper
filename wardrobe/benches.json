@@ -1,0 +1,19 @@
+{
+  "description": "Normalized wallpaper anchor spots (0..1 relative to primary work area) where the character can sit. Edit or add benches to match empty spaces or benches drawn in your wallpaper.",
+  "benches": [
+    {
+      "id": "wallpaper_bench_left",
+      "label": "Left Wallpaper Spot",
+      "xRatio": 0.16,
+      "yRatio": 0.78,
+      "widthRatio": 0.14
+    },
+    {
+      "id": "wallpaper_bench_right",
+      "label": "Right Wallpaper Spot",
+      "xRatio": 0.72,
+      "yRatio": 0.74,
+      "widthRatio": 0.15
+    }
+  ]
+}

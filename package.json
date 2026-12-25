@@ -1,0 +1,23 @@
+{
+  "name": "desktop-pet-wallpaper",
+  "version": "1.0.0",
+  "description": "Interactive desktop pet and live wallpaper featuring a customizable cartoon girl with modular mix-and-match outfits and color tinting.",
+  "main": "src/main/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test test/*.test.js",
+    "check": "node --check src/main/main.js && node --check src/main/preload.js && node --check src/core/state-machine.js && node --check src/core/wardrobe-engine.js && node --check src/core/surfaces.js && node --check src/renderer/character-renderer.js && node --check src/renderer/overlay.js && node --check src/renderer/wardrobe.js"
+  },
+  "keywords": [
+    "desktop-pet",
+    "live-wallpaper",
+    "electron",
+    "windows",
+    "character",
+    "wardrobe"
+  ],
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^35.0.0"
+  }
+}
