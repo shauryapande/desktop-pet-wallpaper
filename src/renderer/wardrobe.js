@@ -5,6 +5,7 @@
   const slotsContainer = document.getElementById('slots-container');
   const scaleRange = document.getElementById('scale-range');
   const scaleValue = document.getElementById('scale-value');
+  const toggleStaySeated = document.getElementById('toggle-stay-seated');
   const toggleDesktopOnly = document.getElementById('toggle-desktop-only');
   const toggleWindows = document.getElementById('toggle-windows');
   const toggleBenches = document.getElementById('toggle-benches');
@@ -122,6 +123,7 @@
       scaleRange.value = String(settings.scale || 1);
     }
     scaleValue.textContent = `${(settings.scale || 1).toFixed(2)}x`;
+    if (toggleStaySeated) toggleStaySeated.checked = settings.staySeated !== false;
     if (toggleDesktopOnly) toggleDesktopOnly.checked = settings.desktopOnly !== false;
     toggleWindows.checked = Boolean(settings.perchOnWindows);
     toggleBenches.checked = Boolean(settings.showBenchMarkers);
@@ -189,6 +191,12 @@
     scaleValue.textContent = `${val.toFixed(2)}x`;
     savePatchDebounced({ scale: val }, false);
   });
+
+  if (toggleStaySeated) {
+    toggleStaySeated.addEventListener('change', () => {
+      savePatchDebounced({ staySeated: toggleStaySeated.checked }, true);
+    });
+  }
 
   if (toggleDesktopOnly) {
     toggleDesktopOnly.addEventListener('change', () => {

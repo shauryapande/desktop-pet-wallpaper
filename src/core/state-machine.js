@@ -36,6 +36,8 @@
       this.fleeSpeed = typeof opts.fleeSpeed === 'number' ? opts.fleeSpeed : 185;
       this.gravity = typeof opts.gravity === 'number' ? opts.gravity : 980;
       this.pad = typeof opts.pad === 'number' ? opts.pad : 40;
+      this.staySeated = Boolean(opts.staySeated);
+      this.expressionTimer = 6.0;
 
       this.x = typeof opts.x === 'number' ? opts.x : 320;
       this.y = typeof opts.y === 'number' ? opts.y : 680;
@@ -538,6 +540,17 @@
       }
 
       if (this.state === STATES.IDLE || this.state === STATES.SIT) {
+        if (this.state === STATES.SIT && this.staySeated) {
+          // Stay seated right where she is unless disturbed/dragged/commanded,
+          // softly cycling cozy expressions so she feels alive!
+          this.expressionTimer -= safeDt;
+          if (this.expressionTimer <= 0) {
+            const sitMoods = ['smile', 'sleepy', 'yawn', 'happy_grin', 'shy', 'wink', 'curious'];
+            this.expression = sitMoods[Math.floor(this.rng() * sitMoods.length) % sitMoods.length];
+            this.expressionTimer = 6.0 + this.rng() * 5.0;
+          }
+          return this.getSnapshot();
+        }
         if (this.stateTime >= this.stateDuration) {
           const roll = this.rng();
           if (roll < 0.8) {

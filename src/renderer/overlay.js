@@ -54,6 +54,7 @@
     y: window.innerHeight,
     walkSpeed: 96,
     fleeSpeed: 195,
+    staySeated: settings.staySeated !== false,
   });
 
   // Start by climbing autonomously to an upper perch/corner so roaming feels lively right away!
@@ -235,7 +236,10 @@
 
   api.onStateUpdated((next) => {
     if (next.manifest) manifest = next.manifest;
-    if (next.settings) settings = next.settings;
+    if (next.settings) {
+      settings = next.settings;
+      pet.staySeated = settings.staySeated !== false;
+    }
     if (Array.isArray(next.benches)) benches = next.benches;
     if (next.workArea) workArea = next.workArea;
     rebuildSurfaces();

@@ -65,6 +65,7 @@ function loadConfig() {
     scale: 1.0,
     perchOnWindows: false,
     desktopOnly: true,
+    staySeated: true,
     showBenchMarkers: false,
     showClimbStructures: false,
     soundEnabled: true,
@@ -83,6 +84,8 @@ function loadConfig() {
         typeof saved.perchOnWindows === 'boolean' ? saved.perchOnWindows : false,
       desktopOnly:
         typeof saved.desktopOnly === 'boolean' ? saved.desktopOnly : true,
+      staySeated:
+        typeof saved.staySeated === 'boolean' ? saved.staySeated : true,
       showBenchMarkers:
         typeof saved.showBenchMarkers === 'boolean'
           ? saved.showBenchMarkers
@@ -224,6 +227,16 @@ function buildContextMenu() {
     { label: 'Sit on a Wallpaper Bench', click: () => sendCommand('sit-bench') },
     { label: 'Walk Around', click: () => sendCommand('walk') },
     { type: 'separator' },
+    {
+      label: 'Stay Seated Unless Disturbed',
+      type: 'checkbox',
+      checked: settings.staySeated,
+      click: (item) => {
+        settings.staySeated = item.checked;
+        persistSettings();
+        broadcastState();
+      },
+    },
     {
       label: 'Stay on Desktop Only (Behind Apps)',
       type: 'checkbox',
@@ -511,6 +524,9 @@ function registerIpc() {
         } else {
           scanOpenWindows();
         }
+      }
+      if (typeof patch.staySeated === 'boolean') {
+        settings.staySeated = patch.staySeated;
       }
       if (typeof patch.desktopOnly === 'boolean') {
         settings.desktopOnly = patch.desktopOnly;
