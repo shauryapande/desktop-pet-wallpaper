@@ -687,23 +687,30 @@
       ctx.ellipse(0, headY, 24.5, 22.5, 0, 0, Math.PI * 2);
       fillStroke(ctx, SKIN, 2.3);
 
-      // Subtle rosy cheeks
-      ctx.fillStyle = BLUSH;
+      // Subtle rosy cheeks (extra warm blush when shy or excited!)
+      ctx.fillStyle =
+        expression === 'shy' || expression === 'excited'
+          ? 'rgba(235, 112, 118, 0.72)'
+          : BLUSH;
       ctx.beginPath();
-      ctx.ellipse(-13.5, headY + 8, 5, 2.8, 0, 0, Math.PI * 2);
-      ctx.ellipse(13.5, headY + 8, 5, 2.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(-13.5, headY + 8, expression === 'shy' ? 6.2 : 5, expression === 'shy' ? 3.5 : 2.8, 0, 0, Math.PI * 2);
+      ctx.ellipse(13.5, headY + 8, expression === 'shy' ? 6.2 : 5, expression === 'shy' ? 3.5 : 2.8, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Eyes
-      const drawEye = (ex) => {
-        if (isBlinking || expression === 'sleepy') {
+      const drawEye = (ex, side) => {
+        const isWinkClosed = expression === 'wink' && side === 'right';
+        if (isBlinking || expression === 'sleepy' || expression === 'yawn' || isWinkClosed) {
           ctx.strokeStyle = OUTLINE;
           ctx.lineWidth = 2.4;
           ctx.lineCap = 'round';
           ctx.beginPath();
-          if (expression === 'sleepy') {
+          if (expression === 'sleepy' || expression === 'yawn') {
             ctx.moveTo(ex - 4.8, headY + 2.5);
             ctx.quadraticCurveTo(ex, headY + 5.8, ex + 4.8, headY + 2.5);
+          } else if (isWinkClosed) {
+            ctx.moveTo(ex - 4.8, headY + 2.2);
+            ctx.quadraticCurveTo(ex, headY - 2.2, ex + 4.8, headY + 2.2);
           } else {
             ctx.moveTo(ex - 4.5, headY + 2);
             ctx.lineTo(ex + 4.5, headY + 2);
@@ -712,24 +719,44 @@
           return;
         }
 
+        if (expression === 'happy_grin') {
+          ctx.strokeStyle = OUTLINE;
+          ctx.lineWidth = 2.5;
+          ctx.lineCap = 'round';
+          ctx.beginPath();
+          ctx.arc(ex, headY + 3.2, 4.8, Math.PI * 1.15, Math.PI * 1.85);
+          ctx.stroke();
+          return;
+        }
+
+        const glanceX = expression === 'shy' ? 1.8 : expression === 'curious' ? -1.0 : 0;
         ctx.fillStyle = '#3B281E';
         ctx.beginPath();
-        ctx.ellipse(ex, headY + 1.5, 4.3, 5.1, 0, 0, Math.PI * 2);
+        ctx.ellipse(ex + glanceX, headY + 1.5, 4.3, 5.1, 0, 0, Math.PI * 2);
         ctx.fill();
         // Warm lower iris tint
         ctx.fillStyle = '#7A5138';
         ctx.beginPath();
-        ctx.ellipse(ex, headY + 3.2, 3.2, 2.4, 0, 0, Math.PI);
+        ctx.ellipse(ex + glanceX, headY + 3.2, 3.2, 2.4, 0, 0, Math.PI);
         ctx.fill();
-        // Sparkling catchlights
-        ctx.fillStyle = '#FFFFFF';
-        ctx.beginPath();
-        ctx.arc(ex - 1.5, headY - 0.3, 1.8, 0, Math.PI * 2);
-        ctx.arc(ex + 1.6, headY + 3.3, 0.9, 0, Math.PI * 2);
-        ctx.fill();
+        if (expression === 'excited') {
+          // Sparkling star catchlights
+          drawStar(ctx, ex + glanceX, headY + 0.6, 3.4, '#FFF8C4');
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(ex + glanceX + 1.8, headY + 3.6, 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        } else {
+          // Sparkling catchlights
+          ctx.fillStyle = '#FFFFFF';
+          ctx.beginPath();
+          ctx.arc(ex + glanceX - 1.5, headY - 0.3, 1.8, 0, Math.PI * 2);
+          ctx.arc(ex + glanceX + 1.6, headY + 3.3, 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
       };
-      drawEye(-9.5);
-      drawEye(10.5);
+      drawEye(-9.5, 'left');
+      drawEye(10.5, 'right');
 
       // Eyebrows & mouth based on expression
       ctx.strokeStyle = OUTLINE;
@@ -760,6 +787,58 @@
         ctx.ellipse(0.5, headY + 11.2, 3.0, 3.6, 0, 0, Math.PI * 2);
         ctx.fill();
         ctx.stroke();
+      } else if (expression === 'happy_grin' || expression === 'excited') {
+        // Bright open joyful smile
+        ctx.fillStyle = '#E0847E';
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.arc(0.5, headY + 9.2, 5.2, 0.08 * Math.PI, 0.92 * Math.PI);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+      } else if (expression === 'wink') {
+        // Cheeky raised smile
+        ctx.lineWidth = 2.0;
+        ctx.beginPath();
+        ctx.moveTo(-3.2, headY + 10.6);
+        ctx.quadraticCurveTo(1.2, headY + 14.2, 5.8, headY + 9.2);
+        ctx.stroke();
+      } else if (expression === 'curious') {
+        // One raised brow + tiny puzzled 'o'
+        ctx.lineWidth = 1.9;
+        ctx.beginPath();
+        ctx.moveTo(-13.5, headY - 7.8);
+        ctx.quadraticCurveTo(-9.5, headY - 10.2, -5.5, headY - 7.2);
+        ctx.moveTo(6.5, headY - 6.0);
+        ctx.lineTo(14.5, headY - 6.2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(1.2, headY + 11.2, 2.2, 2.6, 0, 0, Math.PI * 2);
+        ctx.stroke();
+      } else if (expression === 'shy') {
+        // Soft wavy bashful mouth
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.moveTo(-3.6, headY + 11.5);
+        ctx.quadraticCurveTo(-1.2, headY + 9.8, 0.8, headY + 11.6);
+        ctx.quadraticCurveTo(2.8, headY + 13.0, 4.8, headY + 10.8);
+        ctx.stroke();
+      } else if (expression === 'yawn') {
+        // Sleepy oval yawn mouth + tiny floating zZz
+        ctx.fillStyle = '#D9867D';
+        ctx.lineWidth = 1.8;
+        ctx.beginPath();
+        ctx.ellipse(0.5, headY + 11.4, 3.2, 4.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.save();
+        const drift = (time * 10) % 10;
+        ctx.fillStyle = '#7A5B4B';
+        ctx.font = 'bold 10px system-ui, sans-serif';
+        ctx.fillText('z', 27, headY - 16 - drift * 0.7);
+        ctx.font = 'bold 12px system-ui, sans-serif';
+        ctx.fillText('Z', 33, headY - 25 - drift * 0.9);
+        ctx.restore();
       } else {
         // Gentle smile
         ctx.lineWidth = 1.9;

@@ -273,6 +273,24 @@ test('CharacterRenderer draws all outfits and poses without throwing', () => {
       loadout,
     });
   }
+  const expressions = [
+    'smile', 'happy_grin', 'wink', 'curious', 'shy',
+    'sleepy', 'yawn', 'excited', 'surprised', 'disturbed_pout',
+  ];
+  for (const expr of expressions) {
+    CharacterRenderer.drawCharacter(fakeCtx, {
+      x: 100,
+      y: 180,
+      scale: 1,
+      facing: 1,
+      state: 'idle',
+      time: 0.75,
+      expression: expr,
+      puffFx: expr === 'disturbed_pout',
+      isBlinking: false,
+      loadout: WardrobeEngine.buildDefaultLoadout(manifest),
+    });
+  }
   CharacterRenderer.drawClimbStructure(fakeCtx, {
     state: 'climb',
     climbStyle: 'ladder',

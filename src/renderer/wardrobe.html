@@ -26,6 +26,19 @@
     <section class="preview-card">
       <canvas id="preview-canvas" width="360" height="200"></canvas>
       <div class="preview-actions">
+        <select id="expression-select" aria-label="Preview expression" style="padding:5px 8px;border-radius:8px;border:1px solid #DCCDB8;background:#FAF5EE;color:#4A352A;font-size:12px;">
+          <option value="auto">Auto Expression</option>
+          <option value="smile">Smile</option>
+          <option value="happy_grin">Happy Grin</option>
+          <option value="wink">Wink</option>
+          <option value="curious">Curious</option>
+          <option value="shy">Shy Blush</option>
+          <option value="sleepy">Sleepy</option>
+          <option value="yawn">Yawn (zZz)</option>
+          <option value="excited">Excited (Stars)</option>
+          <option value="surprised">Surprised</option>
+          <option value="disturbed_pout">Disturbed Pout</option>
+        </select>
         <button id="btn-randomize" class="btn secondary">Randomize</button>
         <button id="btn-reset" class="btn secondary">Default Knit</button>
         <button id="btn-disturb" class="btn accent">Poke Her!</button>

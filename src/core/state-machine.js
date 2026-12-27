@@ -103,15 +103,22 @@
         this.expression = 'disturbed_pout';
         this.puffFx = true;
       } else if (nextState === STATES.SIT) {
-        this.expression = this.rng() < 0.35 ? 'sleepy' : 'smile';
+        const sitMoods = ['smile', 'sleepy', 'yawn', 'happy_grin', 'shy'];
+        this.expression = sitMoods[Math.floor(this.rng() * sitMoods.length) % sitMoods.length];
       } else if (nextState === STATES.DRAGGED) {
         this.expression = 'surprised';
-      } else if (nextState === STATES.CLIMB || nextState === STATES.FLY) {
-        this.expression = this.fleeing ? 'disturbed_pout' : 'smile';
+      } else if (nextState === STATES.FLY) {
+        this.expression = this.fleeing ? 'disturbed_pout' : 'excited';
+      } else if (nextState === STATES.CLIMB) {
+        this.expression = this.fleeing ? 'disturbed_pout' : 'curious';
       } else if (nextState === STATES.WALK && this.fleeing) {
         this.expression = 'disturbed_pout';
+      } else if (nextState === STATES.WALK) {
+        const walkMoods = ['smile', 'happy_grin', 'wink', 'curious'];
+        this.expression = walkMoods[Math.floor(this.rng() * walkMoods.length) % walkMoods.length];
       } else {
-        this.expression = 'smile';
+        const idleMoods = ['smile', 'wink', 'curious', 'shy'];
+        this.expression = idleMoods[Math.floor(this.rng() * idleMoods.length) % idleMoods.length];
       }
     }
 

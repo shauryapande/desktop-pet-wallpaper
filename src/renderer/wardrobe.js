@@ -11,6 +11,7 @@
   const toggleSound = document.getElementById('toggle-sound');
   const toggleClimbStructures = document.getElementById('toggle-climb-structures');
   const toggleStartup = document.getElementById('toggle-startup');
+  const expressionSelect = document.getElementById('expression-select');
 
   const SLOT_LABELS = {
     top_outfit: 'Top Outfit',
@@ -23,6 +24,7 @@
   let manifest = state.manifest;
   let settings = state.settings;
   let previewPose = 'walk';
+  let previewExpression = 'auto';
   const slotElements = new Map();
   let saveTimer = null;
 
@@ -144,6 +146,12 @@
     }
   }
 
+  if (expressionSelect) {
+    expressionSelect.addEventListener('change', () => {
+      previewExpression = expressionSelect.value;
+    });
+  }
+
   document.getElementById('pose-tabs').addEventListener('click', (e) => {
     const btn = e.target.closest('button[data-pose]');
     if (!btn) return;
@@ -261,6 +269,15 @@
       });
     }
 
+    const activeExpr =
+      previewExpression !== 'auto'
+        ? previewExpression
+        : previewPose === 'disturbed'
+          ? 'disturbed_pout'
+          : previewPose === 'fly'
+            ? 'excited'
+            : 'smile';
+
     window.CharacterRenderer.drawCharacter(pCtx, {
       x: PREVIEW_W / 2,
       y: previewPose === 'sit' ? 162 : renderState === 'climb' ? 150 : 180,
@@ -270,8 +287,8 @@
       climbStyle: renderClimbStyle,
       facingAway: renderState === 'climb',
       time: now / 1000,
-      expression: previewPose === 'disturbed' ? 'disturbed_pout' : 'smile',
-      puffFx: previewPose === 'disturbed',
+      expression: activeExpr,
+      puffFx: previewPose === 'disturbed' || activeExpr === 'disturbed_pout',
       isBlinking: false,
       loadout: settings.loadout,
     });
