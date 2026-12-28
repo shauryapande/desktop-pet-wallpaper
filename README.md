@@ -1,6 +1,10 @@
-# Walking Girl — Desktop Pet Wallpaper
+<p align="center">
+  <img src="assets/icon.png" width="120" alt="Maya Logo" />
+</p>
 
-An interactive Windows desktop pet and live wallpaper featuring a custom-designed cartoon girl who walks around your desktop, sits anywhere (screen corners, open app windows, or wallpaper benches), reacts visibly when disturbed, and supports **modular mix-and-match outfits with live color tinting**.
+# Maya — Walking Girl Desktop Pet
+
+An interactive Windows desktop pet and live wallpaper featuring **Maya**, a custom-designed cartoon girl who stays on your desktop wallpaper, alternates sitting/standing in a natural randomized pattern, reacts to cursor hovers (closes each eye when hovered, says *"Don't touch please"* when hovering her lips), climbs stairs/ladders or glides down, and supports **modular mix-and-match outfits with live color tinting**.
 
 ## Character Concept
 

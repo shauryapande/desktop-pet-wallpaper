@@ -280,7 +280,7 @@ function buildContextMenu() {
     { type: 'separator' },
     { label: 'Open Wardrobe Customizer...', click: () => openWardrobeWindow() },
     {
-      label: settings.micMuted ? 'Unmute Microphone (Listen)' : 'Mute Microphone',
+      label: 'Mute Microphone',
       type: 'checkbox',
       checked: settings.micMuted,
       click: (item) => {
