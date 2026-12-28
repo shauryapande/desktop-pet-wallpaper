@@ -3,6 +3,14 @@
   const previewCanvas = document.getElementById('preview-canvas');
   const pCtx = previewCanvas.getContext('2d');
   const slotsContainer = document.getElementById('slots-container');
+  const presetsContainer = document.getElementById('presets-container');
+  const presetNameInput = document.getElementById('preset-name-input');
+  const btnSavePreset = document.getElementById('btn-save-preset');
+  const propSelect = document.getElementById('prop-select');
+  const toggleTimeOutfit = document.getElementById('toggle-time-outfit');
+  const pomodoroSelect = document.getElementById('pomodoro-select');
+  const toggleFullscreenPause = document.getElementById('toggle-fullscreen-pause');
+  const btnEditBenches = document.getElementById('btn-edit-benches');
   const scaleRange = document.getElementById('scale-range');
   const scaleValue = document.getElementById('scale-value');
   const toggleStaySeated = document.getElementById('toggle-stay-seated');
@@ -34,7 +42,6 @@
   const slotElements = new Map();
   let saveTimer = null;
 
-  // Crisp HiDPI preview canvas matching CSS 360x200
   const PREVIEW_W = 360;
   const PREVIEW_H = 200;
   function sizePreviewCanvas() {
@@ -57,6 +64,44 @@
       run();
     } else {
       saveTimer = setTimeout(run, 120);
+    }
+  }
+
+  function renderPresets() {
+    if (!presetsContainer) return;
+    presetsContainer.innerHTML = '';
+    const list = Array.isArray(settings.presets) ? settings.presets : [];
+    for (let i = 0; i < list.length; i++) {
+      const p = list[i];
+      const chip = document.createElement('div');
+      chip.style.display = 'inline-flex';
+      chip.style.alignItems = 'center';
+      chip.style.gap = '4px';
+
+      const loadBtn = document.createElement('button');
+      loadBtn.className = 'btn small';
+      loadBtn.textContent = p.name;
+      loadBtn.addEventListener('click', () => {
+        settings.loadout = window.WardrobeEngine.sanitizeLoadout(manifest, p.loadout);
+        syncControls();
+        savePatchDebounced({ loadout: settings.loadout, autoTimeOutfit: false }, true);
+      });
+
+      const delBtn = document.createElement('button');
+      delBtn.className = 'btn small';
+      delBtn.textContent = '×';
+      delBtn.title = 'Delete preset';
+      delBtn.style.padding = '6px 6px';
+      delBtn.addEventListener('click', () => {
+        const nextPresets = list.filter((_, idx) => idx !== i);
+        settings.presets = nextPresets;
+        syncControls();
+        savePatchDebounced({ presets: nextPresets }, true);
+      });
+
+      chip.appendChild(loadBtn);
+      chip.appendChild(delBtn);
+      presetsContainer.appendChild(chip);
     }
   }
 
@@ -130,6 +175,14 @@
     scaleValue.textContent = `${(settings.scale || 1).toFixed(2)}x`;
     if (toggleStaySeated) toggleStaySeated.checked = settings.staySeated !== false;
     if (toggleDesktopOnly) toggleDesktopOnly.checked = settings.desktopOnly !== false;
+    if (toggleFullscreenPause) toggleFullscreenPause.checked = settings.pauseOnFullscreen !== false;
+    if (toggleTimeOutfit) toggleTimeOutfit.checked = Boolean(settings.autoTimeOutfit);
+    if (propSelect && document.activeElement !== propSelect) {
+      propSelect.value = settings.propMode || 'auto';
+    }
+    if (pomodoroSelect && document.activeElement !== pomodoroSelect) {
+      pomodoroSelect.value = String(settings.pomodoroMinutes || 0);
+    }
     if (petHeading) petHeading.textContent = settings.petName || 'Walking Girl';
     if (petNameInput && document.activeElement !== petNameInput) {
       petNameInput.value = settings.petName || 'Walking Girl';
@@ -159,6 +212,49 @@
         els.colorInput.value = desiredColor;
       }
     }
+    renderPresets();
+  }
+
+  if (btnSavePreset) {
+    btnSavePreset.addEventListener('click', () => {
+      const name = (presetNameInput.value || '').trim().slice(0, 28) || `Look ${(settings.presets || []).length + 1}`;
+      const list = Array.isArray(settings.presets) ? settings.presets.slice() : [];
+      list.push({ name, loadout: settings.loadout });
+      presetNameInput.value = '';
+      settings.presets = list.slice(0, 20);
+      syncControls();
+      savePatchDebounced({ presets: settings.presets }, true);
+    });
+  }
+
+  if (propSelect) {
+    propSelect.addEventListener('change', () => {
+      savePatchDebounced({ propMode: propSelect.value }, true);
+    });
+  }
+
+  if (toggleTimeOutfit) {
+    toggleTimeOutfit.addEventListener('change', () => {
+      savePatchDebounced({ autoTimeOutfit: toggleTimeOutfit.checked }, true);
+    });
+  }
+
+  if (pomodoroSelect) {
+    pomodoroSelect.addEventListener('change', () => {
+      savePatchDebounced({ pomodoroMinutes: parseInt(pomodoroSelect.value, 10) || 0 }, true);
+    });
+  }
+
+  if (toggleFullscreenPause) {
+    toggleFullscreenPause.addEventListener('change', () => {
+      savePatchDebounced({ pauseOnFullscreen: toggleFullscreenPause.checked }, true);
+    });
+  }
+
+  if (btnEditBenches) {
+    btnEditBenches.addEventListener('click', () => {
+      api.sendCommand('toggle-edit-benches');
+    });
   }
 
   if (expressionSelect) {
@@ -330,6 +426,11 @@
             ? 'excited'
             : 'smile';
 
+    const previewProp =
+      previewPose === 'sit'
+        ? (settings.propMode === 'auto' ? 'tea' : settings.propMode || 'none')
+        : 'none';
+
     window.CharacterRenderer.drawCharacter(pCtx, {
       x: PREVIEW_W / 2,
       y: previewPose === 'sit' ? 162 : renderState === 'climb' ? 150 : 180,
@@ -338,6 +439,7 @@
       state: renderState,
       climbStyle: renderClimbStyle,
       facingAway: renderState === 'climb',
+      activeProp: previewProp,
       time: now / 1000,
       expression: activeExpr,
       puffFx: previewPose === 'disturbed' || activeExpr === 'disturbed_pout',

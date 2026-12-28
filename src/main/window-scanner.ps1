@@ -38,6 +38,15 @@ public class WinScanner {
   [DllImport("user32.dll")]
   public static extern bool GetWindowRect(IntPtr hWnd, out RECT lpRect);
 
+  [DllImport("user32.dll")]
+  public static extern IntPtr GetForegroundWindow();
+
+  [DllImport("user32.dll")]
+  public static extern int GetSystemMetrics(int nIndex);
+
+  [DllImport("user32.dll")]
+  public static extern int GetClassName(IntPtr hWnd, StringBuilder lpClassName, int nMaxCount);
+
   [DllImport("dwmapi.dll")]
   public static extern int DwmGetWindowAttribute(IntPtr hwnd, int dwAttribute, out RECT pvAttribute, int cbAttribute);
 
@@ -73,6 +82,25 @@ public class WinScanner {
     const uint SWP_NOMOVE = 0x0002;
     const uint SWP_NOACTIVATE = 0x0010;
     SetWindowPos(new IntPtr(hwndVal), HWND_BOTTOM, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+  }
+
+  public static bool IsForegroundFullscreen(int excludePid) {
+    IntPtr fg = GetForegroundWindow();
+    if (fg == IntPtr.Zero) return false;
+    uint pid = 0;
+    GetWindowThreadProcessId(fg, out pid);
+    if (excludePid > 0 && pid == (uint)excludePid) return false;
+
+    var clsSb = new StringBuilder(128);
+    GetClassName(fg, clsSb, clsSb.Capacity);
+    string cls = clsSb.ToString();
+    if (cls == "Progman" || cls == "WorkerW" || cls == "Shell_TrayWnd") return false;
+
+    int sw = GetSystemMetrics(0);
+    int sh = GetSystemMetrics(1);
+    RECT r;
+    if (!GetWindowRect(fg, out r)) return false;
+    return (r.Left <= 0 && r.Top <= 0 && r.Right >= sw && r.Bottom >= sh && !IsZoomed(fg));
   }
 
   public static List<WinInfo> GetTopLevelWindows(int excludePid) {
@@ -132,11 +160,12 @@ public class WinScanner {
 
 function Emit-Windows {
   $wins = [WinScanner]::GetTopLevelWindows($ExcludePid)
-  if ($null -eq $wins -or $wins.Count -eq 0) {
-    Write-Output "[]"
-  } else {
-    ConvertTo-Json -InputObject @($wins) -Compress
+  $fs = [WinScanner]::IsForegroundFullscreen($ExcludePid)
+  $payload = @{
+    fullscreen = $fs
+    windows = if ($null -eq $wins -or $wins.Count -eq 0) { @() } else { @($wins) }
   }
+  ConvertTo-Json -InputObject $payload -Compress -Depth 4
 }
 
 if ($Server) {

@@ -160,6 +160,30 @@
     return result;
   }
 
+  function getTimeOfDayLoadout(manifest, hour) {
+    const h = Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : new Date().getHours();
+    // Night (21:00–05:59): Sleepy Pajamas
+    if (h >= 21 || h < 6) {
+      return sanitizeLoadout(manifest, {
+        top_outfit: { id: 'starry_pajama_top', color: '#CBBBE0' },
+        bottoms: { id: 'pajama_pants', color: '#CBBBE0' },
+        shoes: { id: 'fluffy_slippers', color: '#EFE5D1' },
+        scarf_accessory: { id: 'none', color: null },
+      });
+    }
+    // Morning/Midday (06:00–16:59): Casual Hoodie
+    if (h >= 6 && h < 17) {
+      return sanitizeLoadout(manifest, {
+        top_outfit: { id: 'oversized_hoodie', color: '#8BA48C' },
+        bottoms: { id: 'pleated_skirt', color: '#454246' },
+        shoes: { id: 'sneakers', color: '#A58A70' },
+        scarf_accessory: { id: 'neck_headphones', color: '#5B4F4A' },
+      });
+    }
+    // Evening (17:00–20:59): Default Cozy Knit
+    return buildDefaultLoadout(manifest);
+  }
+
   return {
     COLOR_SWATCHES,
     isValidHex,
@@ -173,5 +197,6 @@
     sanitizeLoadout,
     updateSlot,
     randomizeLoadout,
+    getTimeOfDayLoadout,
   };
 });

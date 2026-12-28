@@ -11,6 +11,17 @@
   let rawWindows = initial.windows || [];
   let workArea = initial.workArea || { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
   let cachedSurfaces = [];
+  let pausedForFullscreen = false;
+  let editBenchesMode = false;
+  let draggingBenchIdx = -1;
+  let benchDragOffsetX = 0;
+  let benchDragOffsetY = 0;
+
+  // Eye & lip hover interaction state
+  let hoverLeftEye = false;
+  let hoverRightEye = false;
+  let hoverLips = false;
+  let lastLipWarningAt = 0;
 
   function localWorkArea() {
     return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
@@ -57,6 +68,8 @@
     staySeated: settings.staySeated !== false,
     messagesEnabled: settings.messagesEnabled !== false,
     messages: Array.isArray(settings.messages) ? settings.messages : [],
+    propMode: settings.propMode || 'auto',
+    pomodoroMinutes: Number.isFinite(settings.pomodoroMinutes) ? settings.pomodoroMinutes : 0,
   });
 
   // Start by climbing autonomously to an upper perch/corner so roaming feels lively right away!
@@ -87,17 +100,69 @@
     );
   }
 
+  function updateFaceHoverZones(mx, my) {
+    hoverLeftEye = false;
+    hoverRightEye = false;
+    hoverLips = false;
+
+    const snap = pet.getSnapshot();
+    // Skip face hover zones when back-facing on upward climbs or while dragged
+    const facingAway = snap.state === 'climb' && snap.climbEndY < snap.climbStartY;
+    if (facingAway || snap.state === 'dragged' || editBenchesMode) return;
+
+    const s = settings.scale || 1;
+    const torsoBaseY = snap.state === 'sit' ? -26 : -44;
+    const headY = torsoBaseY - 38;
+    // Transform pointer into character's local flipped space
+    const lx = ((mx - snap.x) / s) * snap.facing;
+    const ly = (my - snap.y) / s;
+
+    if (Math.hypot(lx - -9.5, ly - (headY + 1.5)) <= 7.8) {
+      hoverLeftEye = true;
+    } else if (Math.hypot(lx - 10.5, ly - (headY + 1.5)) <= 7.8) {
+      hoverRightEye = true;
+    } else if (Math.hypot(lx - 0.5, ly - (headY + 11.2)) <= 8.5) {
+      hoverLips = true;
+      const now = performance.now();
+      if (now - lastLipWarningAt > 3200) {
+        lastLipWarningAt = now;
+        pet.triggerThought("Don't touch please");
+      }
+    }
+  }
+
+  function hitTestBench(mx, my) {
+    if (!editBenchesMode) return -1;
+    const w = window.innerWidth;
+    const h = window.innerHeight;
+    for (let i = 0; i < benches.length; i++) {
+      const b = benches[i];
+      const x1 = b.xRatio * w;
+      const x2 = x1 + (b.widthRatio || 0.14) * w;
+      const y = b.yRatio * h;
+      if (mx >= x1 && mx <= x2 && Math.abs(my - y) <= 14) {
+        return i;
+      }
+    }
+    return -1;
+  }
+
   function setIgnoreMouse(ignore) {
     if (api && typeof api.setIgnoreMouseEvents === 'function') {
-      api.setIgnoreMouseEvents(ignore);
+      api.setIgnoreMouseEvents(editBenchesMode ? false : ignore);
     }
   }
 
   function finishDrag(mx, my) {
+    if (draggingBenchIdx !== -1) {
+      draggingBenchIdx = -1;
+      if (api.saveBenches) api.saveBenches(benches);
+      rebuildSurfaces();
+      return;
+    }
     if (!isDragging) return;
     isDragging = false;
     if (!movedDuringDrag) {
-      // Quick click/poke -> trigger clear disturbed reaction directly (works even in mid-air!)
       pet.disturb(cachedSurfaces);
     } else {
       pet.endDrag(cachedSurfaces);
@@ -114,6 +179,14 @@
     const now = performance.now();
     const dt = (now - lastPointerTime) / 1000;
     lastPointerTime = now;
+
+    if (draggingBenchIdx !== -1) {
+      const b = benches[draggingBenchIdx];
+      b.xRatio = Math.max(0.02, Math.min(0.88, (mx - benchDragOffsetX) / window.innerWidth));
+      b.yRatio = Math.max(0.12, Math.min(0.96, (my - benchDragOffsetY) / window.innerHeight));
+      rebuildSurfaces();
+      return;
+    }
 
     if (isDragging) {
       if ((e.buttons & 1) === 0) {
@@ -133,6 +206,20 @@
     }
 
     const hit = hitTestPet(mx, my);
+    if (hit) {
+      updateFaceHoverZones(mx, my);
+    } else {
+      hoverLeftEye = false;
+      hoverRightEye = false;
+      hoverLips = false;
+    }
+
+    if (editBenchesMode) {
+      const bh = hitTestBench(mx, my);
+      document.body.style.cursor = bh !== -1 ? 'grab' : hit ? 'pointer' : 'crosshair';
+      return;
+    }
+
     if (hit !== isOverPet) {
       isOverPet = hit;
       setIgnoreMouse(!hit);
@@ -142,6 +229,16 @@
 
   window.addEventListener('mousedown', (e) => {
     if (e.button !== 0) return;
+    if (editBenchesMode) {
+      const bi = hitTestBench(e.clientX, e.clientY);
+      if (bi !== -1) {
+        draggingBenchIdx = bi;
+        benchDragOffsetX = e.clientX - benches[bi].xRatio * window.innerWidth;
+        benchDragOffsetY = e.clientY - benches[bi].yRatio * window.innerHeight;
+        document.body.style.cursor = 'grabbing';
+        return;
+      }
+    }
     if (!hitTestPet(e.clientX, e.clientY)) return;
 
     isDragging = true;
@@ -167,20 +264,20 @@
     }
   });
 
-  // Lightweight synthesized Web Audio cues (zero external files, zero idle CPU!)
+  // Lightweight synthesized Web Audio cues
   let audioCtx = null;
   let lastStepSoundAt = 0;
   let wasFlyingSound = false;
 
   function syncAudioLifecycle() {
     if (!audioCtx) return;
-    if (!settings.soundEnabled && audioCtx.state === 'running') {
+    if ((!settings.soundEnabled || pausedForFullscreen) && audioCtx.state === 'running') {
       audioCtx.suspend().catch(() => {});
     }
   }
 
   function ensureRunningAudioCtx() {
-    if (!settings.soundEnabled) return null;
+    if (!settings.soundEnabled || pausedForFullscreen) return null;
     if (!audioCtx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
@@ -189,7 +286,6 @@
     if (audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }
-    // Never schedule oscillators against a frozen/suspended clock
     return audioCtx.state === 'running' ? audioCtx : null;
   }
 
@@ -243,6 +339,9 @@
       pet.staySeated = settings.staySeated !== false;
       pet.messagesEnabled = settings.messagesEnabled !== false;
       pet.messages = Array.isArray(settings.messages) ? settings.messages : [];
+      pet.propMode = settings.propMode || 'auto';
+      const nextPomo = Number.isFinite(settings.pomodoroMinutes) ? settings.pomodoroMinutes : 0;
+      if (nextPomo !== pet.pomodoroMinutes) pet.setPomodoroMinutes(nextPomo);
     }
     if (Array.isArray(next.benches)) benches = next.benches;
     if (next.workArea) workArea = next.workArea;
@@ -255,6 +354,13 @@
     rebuildSurfaces();
   });
 
+  if (api.onFullscreenChanged) {
+    api.onFullscreenChanged((active) => {
+      pausedForFullscreen = Boolean(settings.pauseOnFullscreen && active);
+      syncAudioLifecycle();
+    });
+  }
+
   api.onCommand(({ cmd }) => {
     if (cmd === 'disturb') pet.disturb(cachedSurfaces);
     else if (cmd === 'show-thought') pet.triggerThought();
@@ -262,9 +368,15 @@
     else if (cmd === 'sit-window') pet.commandGoToKind(cachedSurfaces, 'window', true);
     else if (cmd === 'sit-bench') pet.commandGoToKind(cachedSurfaces, 'bench', true);
     else if (cmd === 'walk') pet.commandGoToKind(cachedSurfaces, 'floor', false);
+    else if (cmd === 'toggle-edit-benches') {
+      editBenchesMode = !editBenchesMode;
+      setIgnoreMouse(!editBenchesMode);
+      if (!editBenchesMode && api.saveBenches) {
+        api.saveBenches(benches);
+      }
+    }
   });
 
-  // Debug hook for automated smoke test verification
   window.__petDebug = {
     getSnapshot: () => pet.getSnapshot(),
     disturb: () => pet.disturb(cachedSurfaces),
@@ -275,23 +387,35 @@
   let lastDraw = 0;
 
   function drawBenchGuides(surfaces) {
-    if (!settings.showBenchMarkers) return;
+    if (!settings.showBenchMarkers && !editBenchesMode) return;
     ctx.save();
     for (const s of surfaces) {
       if (s.kind !== 'bench' && s.kind !== 'window') continue;
-      ctx.strokeStyle = s.kind === 'bench' ? 'rgba(184, 84, 66, 0.78)' : 'rgba(94, 139, 138, 0.55)';
-      ctx.lineWidth = s.kind === 'bench' ? 3 : 2;
-      ctx.setLineDash([7, 5]);
+      ctx.strokeStyle =
+        editBenchesMode && s.kind === 'bench'
+          ? 'rgba(184, 84, 66, 0.95)'
+          : s.kind === 'bench'
+            ? 'rgba(184, 84, 66, 0.78)'
+            : 'rgba(94, 139, 138, 0.55)';
+      ctx.lineWidth = editBenchesMode && s.kind === 'bench' ? 6 : s.kind === 'bench' ? 3 : 2;
+      ctx.setLineDash(editBenchesMode ? [] : [7, 5]);
       ctx.beginPath();
       ctx.moveTo(s.x1, s.y);
       ctx.lineTo(s.x2, s.y);
       ctx.stroke();
 
       if (s.kind === 'bench') {
-        ctx.fillStyle = 'rgba(74, 53, 42, 0.85)';
-        ctx.font = '12px system-ui, sans-serif';
-        ctx.fillText(s.label, s.x1 + 4, s.y - 6);
+        ctx.fillStyle = 'rgba(74, 53, 42, 0.9)';
+        ctx.font = 'bold 12px system-ui, sans-serif';
+        ctx.fillText(editBenchesMode ? `${s.label} (drag me!)` : s.label, s.x1 + 4, s.y - 8);
       }
+    }
+    if (editBenchesMode) {
+      ctx.fillStyle = 'rgba(74, 53, 42, 0.85)';
+      ctx.fillRect(16, 16, 360, 32);
+      ctx.fillStyle = '#FFFFFF';
+      ctx.font = '600 12px system-ui, sans-serif';
+      ctx.fillText('Bench Edit Mode: Drag benches anywhere. Toggle off in Wardrobe.', 28, 36);
     }
     ctx.restore();
   }
@@ -299,6 +423,12 @@
   function frame(now) {
     const dt = Math.min(0.05, Math.max(0.001, (now - lastFrame) / 1000));
     lastFrame = now;
+
+    // Auto-pause rendering & animation when a fullscreen game/app is active
+    if (pausedForFullscreen && settings.pauseOnFullscreen) {
+      requestAnimationFrame(frame);
+      return;
+    }
 
     const snap = pet.update(dt, cachedSurfaces);
 
@@ -316,18 +446,18 @@
     }
     wasFlyingSound = snap.state === 'fly';
 
-    // Adaptive FPS for low battery usage: ~18 FPS when idle/sitting, 60 FPS when moving/reacting
     const isCalm = snap.state === 'idle' || snap.state === 'sit';
-    const minFrameGap = isCalm ? 54 : 0;
+    const isInteracting = hoverLeftEye || hoverRightEye || hoverLips || editBenchesMode;
+    const minFrameGap = isCalm && !isInteracting ? 54 : 0;
     if (now - lastDraw >= minFrameGap) {
       lastDraw = now;
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
       drawBenchGuides(cachedSurfaces);
-      // Stairs & ladder stay invisible by default unless the user opts to show them
       if (settings.showClimbStructures && window.CharacterRenderer.drawClimbStructure) {
         window.CharacterRenderer.drawClimbStructure(ctx, snap);
       }
 
+      const activeExpr = hoverLips ? 'shy' : snap.expression;
       window.CharacterRenderer.drawCharacter(ctx, {
         x: snap.x,
         y: snap.y,
@@ -337,8 +467,11 @@
         climbStyle: snap.climbStyle,
         facingAway: snap.state === 'climb' && snap.climbEndY < snap.climbStartY,
         time: now / 1000,
-        expression: snap.expression,
+        expression: activeExpr,
         isBlinking: snap.isBlinking,
+        closedLeftEye: hoverLeftEye,
+        closedRightEye: hoverRightEye,
+        activeProp: snap.activeProp,
         puffFx: snap.puffFx,
         fleeing: snap.fleeing,
         dragTilt: snap.dragTilt,

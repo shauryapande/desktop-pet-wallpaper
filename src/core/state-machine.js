@@ -54,6 +54,14 @@
       this.thoughtDisplayTimer = 0;
       this.nextThoughtTimer = this._pickNextThoughtDelay();
 
+      // Cozy sitting props ('none' | 'tea' | 'book' | 'auto')
+      this.propMode = typeof opts.propMode === 'string' ? opts.propMode : 'auto';
+      this.activeProp = 'none';
+
+      // Optional Pomodoro / focus companion timer
+      this.pomodoroMinutes = Number.isFinite(opts.pomodoroMinutes) ? opts.pomodoroMinutes : 0;
+      this.pomodoroRemaining = this.pomodoroMinutes > 0 ? this.pomodoroMinutes * 60 : 0;
+
       this.x = typeof opts.x === 'number' ? opts.x : 320;
       this.y = typeof opts.y === 'number' ? opts.y : 680;
       this.vy = 0;
@@ -103,7 +111,22 @@
         climbEndX: this.climbEndX,
         climbEndY: this.climbEndY,
         thought: this.activeThought,
+        activeProp: this.state === STATES.SIT ? this.activeProp : 'none',
+        pomodoroRemaining: this.pomodoroMinutes > 0 ? Math.max(0, Math.round(this.pomodoroRemaining)) : 0,
       };
+    }
+
+    setPomodoroMinutes(mins) {
+      const n = Number.isFinite(mins) && mins > 0 ? Math.round(mins) : 0;
+      this.pomodoroMinutes = n;
+      this.pomodoroRemaining = n > 0 ? n * 60 : 0;
+    }
+
+    _pickSitProp() {
+      if (this.propMode === 'none') return 'none';
+      if (this.propMode === 'tea' || this.propMode === 'book') return this.propMode;
+      const r = this.rng();
+      return r < 0.35 ? 'tea' : r < 0.7 ? 'book' : 'none';
     }
 
     _pickNextThoughtDelay() {
@@ -140,6 +163,7 @@
       } else if (nextState === STATES.SIT) {
         const sitMoods = ['smile', 'sleepy', 'yawn', 'happy_grin', 'shy'];
         this.expression = sitMoods[Math.floor(this.rng() * sitMoods.length) % sitMoods.length];
+        this.activeProp = this._pickSitProp();
       } else if (nextState === STATES.DRAGGED) {
         this.expression = 'surprised';
       } else if (nextState === STATES.FLY) {
@@ -348,6 +372,16 @@
         }
       }
 
+      // Optional Pomodoro / focus companion reminder
+      if (this.pomodoroMinutes > 0) {
+        this.pomodoroRemaining -= safeDt;
+        if (this.pomodoroRemaining <= 0) {
+          this.pomodoroRemaining = this.pomodoroMinutes * 60;
+          this.expression = 'excited';
+          this.triggerThought(`${this.pomodoroMinutes} min focus done! Take a quick stretch & sip water~`);
+        }
+      }
+
       this.stateTime += safeDt;
 
       if (this.state === STATES.DRAGGED) {
@@ -449,8 +483,8 @@
             return this.getSnapshot();
           }
 
-          // Ladder: check if we're still safely on the current ledge; if stepping past its edge,
-          // start the ladder right from current edge so she never falls off mid-alignment!
+          // Ladder is strictly vertical! If stepping off a narrow ledge creates a diagonal
+          // hypotenuse path to target.x, ALWAYS use 'stairs' (relaxed still arms, NO moving hands).
           const curSurf = list.find((s) => s.id === this.surfaceId);
           const horizDx = target.x - this.x;
           const nextX = this.x + Math.sign(horizDx) * speed * safeDt;
@@ -468,15 +502,19 @@
           }
           this.aligningForLadder = false;
           const startX = wouldLeaveLedge ? this.x : target.x;
+          const isDiagonal = Math.abs(target.x - startX) > 20;
           this.x = startX;
           this.climbStartX = startX;
           this.climbStartY = this.y;
           this.climbEndX = target.x;
           this.climbEndY = target.y;
           this.facing = target.x >= startX ? 1 : -1;
-          const ladderSpeed = this.fleeing ? 128 : 76;
-          this._enterState(STATES.CLIMB, this._durationFor(dist, ladderSpeed, 10));
-          this.climbStyle = 'ladder';
+          const climbSpeed = isDiagonal
+            ? (this.fleeing ? 128 : 92)
+            : (this.fleeing ? 128 : 76);
+          this._enterState(STATES.CLIMB, this._durationFor(dist, climbSpeed, 10));
+          // Strictly 'stairs' for any diagonal/hypotenuse climb so hands stay still!
+          this.climbStyle = isDiagonal ? 'stairs' : 'ladder';
           return this.getSnapshot();
         }
 

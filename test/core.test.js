@@ -201,14 +201,14 @@ test('PetStateMachine drops safely to nearest surface when window disappears', (
   assert.equal(snap.state, STATES.SIT);
 });
 
-test('PetStateMachine keeps disturbed reaction visible while airborne and safely climbs from narrow ledges', () => {
+test('PetStateMachine keeps disturbed reaction visible while airborne and uses stairs on diagonal climbs', () => {
   const narrowSurfaces = [
     { id: 'floor', kind: 'floor', x1: 0, x2: 1280, y: 720 },
     { id: 'win_a', kind: 'window', x1: 120, x2: 260, y: 420 },
     { id: 'win_b', kind: 'window', x1: 720, x2: 960, y: 200 },
   ];
 
-  // Ladder climb from narrow elevated ledge must NOT fall off mid-alignment
+  // Diagonal ("hypotenuse") climb from narrow elevated ledge MUST use 'stairs' (NO moving hands!)
   const pet = new PetStateMachine({ x: 190, y: 420, rng: seededRng(2) });
   pet.surfaceId = 'win_a';
   pet.surfaceKind = 'window';
@@ -221,6 +221,7 @@ test('PetStateMachine keeps disturbed reaction visible while airborne and safely
     snap = pet.update(0.05, narrowSurfaces);
   }
   assert.equal(snap.state, STATES.CLIMB, 'Expected climb instead of falling off narrow ledge');
+  assert.equal(snap.climbStyle, 'stairs', 'Diagonal hypotenuse climb must use stairs so hands stay still');
 
   // Disturbing while airborne keeps DISTURBED + puffFx visible across frames
   pet.disturb(narrowSurfaces);
@@ -229,6 +230,19 @@ test('PetStateMachine keeps disturbed reaction visible while airborne and safely
     assert.equal(snap.state, STATES.DISTURBED);
     assert.equal(snap.puffFx, true);
   }
+});
+
+test('WardrobeEngine time-of-day outfits and Pomodoro focus reminder work', () => {
+  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 22).top_outfit.id, 'starry_pajama_top');
+  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 10).top_outfit.id, 'oversized_hoodie');
+  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 18).top_outfit.id, 'cable_knit_sweater');
+
+  const surfaces = [{ id: 'floor', kind: 'floor', x1: 0, x2: 1280, y: 720 }];
+  const pet = new PetStateMachine({ x: 400, y: 720, staySeated: true, pomodoroMinutes: 25, rng: seededRng(4) });
+  pet.pomodoroRemaining = 0.04;
+  const snap = pet.update(0.05, surfaces);
+  assert.equal(snap.expression, 'excited');
+  assert.ok(snap.thought && snap.thought.includes('25 min'));
 });
 
 test('PetStateMachine stays at spot with randomized sit/stand pattern and shows periodic thoughts', () => {

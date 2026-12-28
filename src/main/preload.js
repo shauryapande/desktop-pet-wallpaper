@@ -18,6 +18,11 @@ contextBridge.exposeInMainWorld('desktopPetAPI', {
     ipcRenderer.on('pet:windows-updated', listener);
     return () => ipcRenderer.removeListener('pet:windows-updated', listener);
   },
+  onFullscreenChanged: (cb) => {
+    const listener = (_event, isFullscreen) => cb(Boolean(isFullscreen));
+    ipcRenderer.on('pet:fullscreen-changed', listener);
+    return () => ipcRenderer.removeListener('pet:fullscreen-changed', listener);
+  },
   onCommand: (cb) => {
     const listener = (_event, data) => cb(data);
     ipcRenderer.on('pet:command', listener);

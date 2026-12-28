@@ -21,7 +21,15 @@ const DEFAULT_BENCHES_PATH = path.join(RESOURCE_ROOT, 'wardrobe', 'benches.json'
 const SCANNER_SCRIPT = path.join(RESOURCE_ROOT, 'src', 'main', 'window-scanner.ps1');
 
 const SMOKE_TEST = process.argv.includes('--smoke-test');
-const ALLOWED_COMMANDS = new Set(['disturb', 'sit-corner', 'sit-window', 'sit-bench', 'walk', 'show-thought']);
+const ALLOWED_COMMANDS = new Set([
+  'disturb',
+  'sit-corner',
+  'sit-window',
+  'sit-bench',
+  'walk',
+  'show-thought',
+  'toggle-edit-benches',
+]);
 const DEFAULT_MESSAGES = [
   'Take a quick sip of water!',
   'Cozy vibes only...',
@@ -45,6 +53,8 @@ let manifest = null;
 let benches = [];
 let settings = null;
 let latestWindows = [];
+let isFullscreenActive = false;
+let timeOutfitTimer = null;
 
 function readJsonSafe(filePath, fallback) {
   try {
@@ -77,6 +87,11 @@ function loadConfig() {
     perchOnWindows: false,
     desktopOnly: true,
     staySeated: true,
+    pauseOnFullscreen: true,
+    autoTimeOutfit: false,
+    propMode: 'auto',
+    pomodoroMinutes: 0,
+    presets: [],
     showBenchMarkers: false,
     showClimbStructures: false,
     soundEnabled: true,
@@ -106,6 +121,23 @@ function loadConfig() {
         typeof saved.desktopOnly === 'boolean' ? saved.desktopOnly : true,
       staySeated:
         typeof saved.staySeated === 'boolean' ? saved.staySeated : true,
+      pauseOnFullscreen:
+        typeof saved.pauseOnFullscreen === 'boolean' ? saved.pauseOnFullscreen : true,
+      autoTimeOutfit:
+        typeof saved.autoTimeOutfit === 'boolean' ? saved.autoTimeOutfit : false,
+      propMode:
+        ['auto', 'tea', 'book', 'none'].includes(saved.propMode) ? saved.propMode : 'auto',
+      pomodoroMinutes:
+        [0, 25, 50].includes(saved.pomodoroMinutes) ? saved.pomodoroMinutes : 0,
+      presets: Array.isArray(saved.presets)
+        ? saved.presets
+            .filter((p) => p && typeof p.name === 'string' && p.name.trim() && p.loadout)
+            .slice(0, 20)
+            .map((p) => ({
+              name: p.name.trim().slice(0, 28),
+              loadout: WardrobeEngine.sanitizeLoadout(manifest, p.loadout),
+            }))
+        : [],
       showBenchMarkers:
         typeof saved.showBenchMarkers === 'boolean'
           ? saved.showBenchMarkers
@@ -414,6 +446,24 @@ function openWardrobeWindow() {
   });
 }
 
+function applyTimeOfDayOutfit() {
+  if (!settings || !settings.autoTimeOutfit || !manifest) return;
+  const next = WardrobeEngine.getTimeOfDayLoadout(manifest);
+  if (JSON.stringify(next) !== JSON.stringify(settings.loadout)) {
+    settings.loadout = next;
+    persistSettings();
+    broadcastState();
+  }
+}
+
+function broadcastFullscreen(active) {
+  if (isFullscreenActive === active) return;
+  isFullscreenActive = active;
+  if (overlayWindow && !overlayWindow.isDestroyed()) {
+    overlayWindow.webContents.send('pet:fullscreen-changed', active);
+  }
+}
+
 function ensureScannerProcess() {
   if (scannerProc || process.platform !== 'win32') return;
   try {
@@ -444,7 +494,14 @@ function ensureScannerProcess() {
         if (!line) continue;
         try {
           const parsed = JSON.parse(line);
-          const arr = Array.isArray(parsed) ? parsed : [parsed];
+          const rawFs = parsed && !Array.isArray(parsed) ? Boolean(parsed.fullscreen) : false;
+          const rawList = parsed && !Array.isArray(parsed) && Array.isArray(parsed.windows)
+            ? parsed.windows
+            : Array.isArray(parsed)
+              ? parsed
+              : [parsed];
+          broadcastFullscreen(rawFs);
+          const arr = rawList;
           const wa = getPrimaryWorkArea();
           const filtered = arr
             .filter((w) => w && Number.isFinite(w.left) && Number.isFinite(w.top) && Number.isFinite(w.right) && Number.isFinite(w.bottom))
@@ -509,7 +566,13 @@ function scanOpenWindows() {
   if (settings && settings.desktopOnly) {
     sendOverlayToBottom();
   }
-  if (scannerPaused || scanInFlight || !settings || !settings.perchOnWindows || process.platform !== 'win32') {
+  if (
+    scannerPaused ||
+    scanInFlight ||
+    !settings ||
+    (!settings.perchOnWindows && !settings.pauseOnFullscreen) ||
+    process.platform !== 'win32'
+  ) {
     return;
   }
   ensureScannerProcess();
@@ -563,6 +626,29 @@ function registerIpc() {
       }
       if (typeof patch.staySeated === 'boolean') {
         settings.staySeated = patch.staySeated;
+      }
+      if (typeof patch.pauseOnFullscreen === 'boolean') {
+        settings.pauseOnFullscreen = patch.pauseOnFullscreen;
+        if (!settings.pauseOnFullscreen) broadcastFullscreen(false);
+      }
+      if (typeof patch.autoTimeOutfit === 'boolean') {
+        settings.autoTimeOutfit = patch.autoTimeOutfit;
+        if (settings.autoTimeOutfit) applyTimeOfDayOutfit();
+      }
+      if (['auto', 'tea', 'book', 'none'].includes(patch.propMode)) {
+        settings.propMode = patch.propMode;
+      }
+      if ([0, 25, 50].includes(patch.pomodoroMinutes)) {
+        settings.pomodoroMinutes = patch.pomodoroMinutes;
+      }
+      if (Array.isArray(patch.presets)) {
+        settings.presets = patch.presets
+          .filter((p) => p && typeof p.name === 'string' && p.name.trim() && p.loadout)
+          .slice(0, 20)
+          .map((p) => ({
+            name: p.name.trim().slice(0, 28),
+            loadout: WardrobeEngine.sanitizeLoadout(manifest, p.loadout),
+          }));
       }
       if (typeof patch.desktopOnly === 'boolean') {
         settings.desktopOnly = patch.desktopOnly;
@@ -750,6 +836,9 @@ if (!singleLock) {
     scanOpenWindows();
     // Battery-friendly 3.5s ping to persistent PowerShell worker
     scanTimer = setInterval(scanOpenWindows, 3500);
+    // Check time-of-day outfit once per minute when autoTimeOutfit is enabled
+    applyTimeOfDayOutfit();
+    timeOutfitTimer = setInterval(applyTimeOfDayOutfit, 60000);
 
     powerMonitor.on('suspend', () => {
       scannerPaused = true;
@@ -773,6 +862,7 @@ if (!singleLock) {
 
   app.on('before-quit', () => {
     if (scanTimer) clearInterval(scanTimer);
+    if (timeOutfitTimer) clearInterval(timeOutfitTimer);
     stopScannerProcess();
   });
 

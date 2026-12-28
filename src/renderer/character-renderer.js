@@ -729,15 +729,18 @@
       ctx.ellipse(13.5, headY + 8, expression === 'shy' ? 6.2 : 5, expression === 'shy' ? 3.5 : 2.8, 0, 0, Math.PI * 2);
       ctx.fill();
 
-      // Eyes
+      // Eyes (supports independent left/right eye close when hovered by cursor!)
+      const closedLeftEye = Boolean(options.closedLeftEye);
+      const closedRightEye = Boolean(options.closedRightEye);
       const drawEye = (ex, side) => {
+        const isHoverClosed = (side === 'left' && closedLeftEye) || (side === 'right' && closedRightEye);
         const isWinkClosed = expression === 'wink' && side === 'right';
-        if (isBlinking || expression === 'sleepy' || expression === 'yawn' || isWinkClosed) {
+        if (isBlinking || expression === 'sleepy' || expression === 'yawn' || isWinkClosed || isHoverClosed) {
           ctx.strokeStyle = OUTLINE;
           ctx.lineWidth = 2.4;
           ctx.lineCap = 'round';
           ctx.beginPath();
-          if (expression === 'sleepy' || expression === 'yawn') {
+          if (expression === 'sleepy' || expression === 'yawn' || isHoverClosed) {
             ctx.moveTo(ex - 4.8, headY + 2.5);
             ctx.quadraticCurveTo(ex, headY + 5.8, ex + 4.8, headY + 2.5);
           } else if (isWinkClosed) {
@@ -984,6 +987,70 @@
       drawStar(ctx, -28 + Math.sin(time * 6) * 3, torsoBaseY - 30, 4.2, '#FFF3B8');
       drawStar(ctx, 26 + Math.cos(time * 5) * 3, torsoBaseY - 10, 3.6, '#FFFFFF');
       drawStar(ctx, -14, torsoBaseY + 34, 3.2, '#FFF3B8');
+      ctx.restore();
+    }
+
+    // ---------------------------------------------------------
+    // 6B. COZY SITTING PROP (steaming tea mug or tiny open book!)
+    // ---------------------------------------------------------
+    const activeProp = isSitting ? (options.activeProp || 'none') : 'none';
+    if (activeProp === 'tea') {
+      ctx.save();
+      const mx = 16;
+      const my = torsoBaseY + 2;
+      // Warm ceramic mug
+      roundRect(ctx, mx - 7, my - 5, 14, 14, 3);
+      fillStroke(ctx, '#F8F1E7', 1.8);
+      // Mug handle
+      ctx.beginPath();
+      ctx.arc(mx + 7, my + 2, 4, -Math.PI * 0.5, Math.PI * 0.5);
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.8;
+      ctx.stroke();
+      // Tea top
+      ctx.fillStyle = '#B87246';
+      ctx.beginPath();
+      ctx.ellipse(mx, my - 4, 5.5, 2, 0, 0, Math.PI * 2);
+      ctx.fill();
+      // Rising cozy steam wisps
+      ctx.strokeStyle = 'rgba(255, 255, 255, 0.78)';
+      ctx.lineWidth = 1.6;
+      ctx.lineCap = 'round';
+      for (const sx of [-2.5, 2.5]) {
+        const wisp = Math.sin(time * 3.2 + sx) * 2.5;
+        ctx.beginPath();
+        ctx.moveTo(mx + sx, my - 8);
+        ctx.quadraticCurveTo(mx + sx + wisp, my - 13, mx + sx - wisp * 0.5, my - 18);
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (activeProp === 'book') {
+      ctx.save();
+      const bx = 0;
+      const by = torsoBaseY + 12;
+      // Left open page
+      ctx.beginPath();
+      ctx.moveTo(bx, by - 5);
+      ctx.quadraticCurveTo(bx - 10, by - 8, bx - 17, by - 4);
+      ctx.lineTo(bx - 16, by + 8);
+      ctx.quadraticCurveTo(bx - 9, by + 5, bx, by + 8);
+      ctx.closePath();
+      fillStroke(ctx, '#FFFBF2', 1.7);
+      // Right open page
+      ctx.beginPath();
+      ctx.moveTo(bx, by - 5);
+      ctx.quadraticCurveTo(bx + 10, by - 8, bx + 17, by - 4);
+      ctx.lineTo(bx + 16, by + 8);
+      ctx.quadraticCurveTo(bx + 9, by + 5, bx, by + 8);
+      ctx.closePath();
+      fillStroke(ctx, '#FFFBF2', 1.7);
+      // Tiny book cover spine edge
+      ctx.strokeStyle = '#9C5C48';
+      ctx.lineWidth = 2.0;
+      ctx.beginPath();
+      ctx.moveTo(bx, by - 5);
+      ctx.lineTo(bx, by + 8);
+      ctx.stroke();
       ctx.restore();
     }
 
