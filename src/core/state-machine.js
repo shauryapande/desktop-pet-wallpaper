@@ -38,6 +38,21 @@
       this.pad = typeof opts.pad === 'number' ? opts.pad : 40;
       this.staySeated = Boolean(opts.staySeated);
       this.expressionTimer = 6.0;
+      // Pattern-based sit/stand alternation when undisturbed at a spot
+      this.posturePatterns = [
+        ['sit', 'sit', 'idle', 'sit', 'idle'],
+        ['sit', 'idle', 'sit', 'sit', 'idle'],
+        ['sit', 'sit', 'idle', 'sit', 'sit', 'idle'],
+      ];
+      this.activePattern = this.posturePatterns[0];
+      this.patternIndex = 0;
+
+      // Random periodic thought/message bubbles (every ~2-4 minutes by default)
+      this.messages = Array.isArray(opts.messages) ? opts.messages.slice() : [];
+      this.messagesEnabled = opts.messagesEnabled !== false;
+      this.activeThought = null;
+      this.thoughtDisplayTimer = 0;
+      this.nextThoughtTimer = this._pickNextThoughtDelay();
 
       this.x = typeof opts.x === 'number' ? opts.x : 320;
       this.y = typeof opts.y === 'number' ? opts.y : 680;
@@ -87,7 +102,25 @@
         climbStartY: this.climbStartY,
         climbEndX: this.climbEndX,
         climbEndY: this.climbEndY,
+        thought: this.activeThought,
       };
+    }
+
+    _pickNextThoughtDelay() {
+      // Every ~2 to 4 minutes (120-240 seconds) so thoughts feel natural, never spammy
+      return 120 + this.rng() * 120;
+    }
+
+    triggerThought(customText) {
+      let text = typeof customText === 'string' ? customText.trim() : '';
+      if (!text && this.messages.length > 0) {
+        text = this.messages[Math.floor(this.rng() * this.messages.length) % this.messages.length];
+      }
+      if (!text) return null;
+      this.activeThought = text;
+      this.thoughtDisplayTimer = 5.5;
+      this.nextThoughtTimer = this._pickNextThoughtDelay();
+      return text;
     }
 
     _enterState(nextState, duration) {
@@ -298,6 +331,20 @@
         if (this.blinkTimer <= -0.14) {
           this.isBlinking = false;
           this.blinkTimer = 2.4 + this.rng() * 3.2;
+        }
+      }
+
+      // Random periodic thought bubbles (stay silent most of the time, pop up briefly!)
+      if (this.thoughtDisplayTimer > 0) {
+        this.thoughtDisplayTimer -= safeDt;
+        if (this.thoughtDisplayTimer <= 0) {
+          this.activeThought = null;
+          this.thoughtDisplayTimer = 0;
+        }
+      } else if (this.messagesEnabled && this.messages.length > 0 && this.state !== STATES.DRAGGED && this.state !== STATES.FALL) {
+        this.nextThoughtTimer -= safeDt;
+        if (this.nextThoughtTimer <= 0) {
+          this.triggerThought();
         }
       }
 
@@ -540,14 +587,30 @@
       }
 
       if (this.state === STATES.IDLE || this.state === STATES.SIT) {
-        if (this.state === STATES.SIT && this.staySeated) {
-          // Stay seated right where she is unless disturbed/dragged/commanded,
-          // softly cycling cozy expressions so she feels alive!
+        if (this.staySeated) {
+          // Stay right at her spot unless disturbed/dragged/commanded,
+          // naturally alternating sitting and standing with a weighted randomized pattern!
           this.expressionTimer -= safeDt;
           if (this.expressionTimer <= 0) {
-            const sitMoods = ['smile', 'sleepy', 'yawn', 'happy_grin', 'shy', 'wink', 'curious'];
-            this.expression = sitMoods[Math.floor(this.rng() * sitMoods.length) % sitMoods.length];
-            this.expressionTimer = 6.0 + this.rng() * 5.0;
+            const moods =
+              this.state === STATES.SIT
+                ? ['smile', 'sleepy', 'yawn', 'happy_grin', 'shy', 'wink', 'curious']
+                : ['smile', 'happy_grin', 'wink', 'curious', 'shy'];
+            this.expression = moods[Math.floor(this.rng() * moods.length) % moods.length];
+            this.expressionTimer = 5.5 + this.rng() * 5.0;
+          }
+          if (this.stateTime >= this.stateDuration) {
+            this.patternIndex = (this.patternIndex + 1) % this.activePattern.length;
+            if (this.patternIndex === 0) {
+              this.activePattern =
+                this.posturePatterns[Math.floor(this.rng() * this.posturePatterns.length) % this.posturePatterns.length];
+            }
+            const nextPosture = this.activePattern[this.patternIndex];
+            if (nextPosture === 'sit') {
+              this._enterState(STATES.SIT, 8.0 + this.rng() * 9.0);
+            } else {
+              this._enterState(STATES.IDLE, 4.0 + this.rng() * 5.0);
+            }
           }
           return this.getSnapshot();
         }

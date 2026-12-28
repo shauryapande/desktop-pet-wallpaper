@@ -231,22 +231,41 @@ test('PetStateMachine keeps disturbed reaction visible while airborne and safely
   }
 });
 
-test('PetStateMachine stays seated indefinitely when undisturbed and cycles expressions', () => {
+test('PetStateMachine stays at spot with randomized sit/stand pattern and shows periodic thoughts', () => {
   const surfaces = [{ id: 'floor', kind: 'floor', x1: 0, x2: 1280, y: 720 }];
-  const pet = new PetStateMachine({ x: 400, y: 720, staySeated: true, rng: seededRng(11) });
+  const pet = new PetStateMachine({
+    x: 400,
+    y: 720,
+    staySeated: true,
+    messagesEnabled: true,
+    messages: ['Hello!', 'Sip some water~'],
+    rng: seededRng(11),
+  });
   pet.state = STATES.SIT;
   pet.stateDuration = 3;
 
+  const seenStates = new Set([pet.getSnapshot().state]);
   const seenExpressions = new Set([pet.getSnapshot().expression]);
   let snap = pet.getSnapshot();
   // Simulate 60 full seconds undisturbed
   for (let i = 0; i < 1200; i++) {
     snap = pet.update(0.05, surfaces);
-    assert.equal(snap.state, STATES.SIT);
+    assert.ok(snap.state === STATES.SIT || snap.state === STATES.IDLE);
     assert.equal(snap.x, 400);
+    seenStates.add(snap.state);
     seenExpressions.add(snap.expression);
   }
-  assert.ok(seenExpressions.size >= 2, 'Expected seated expressions to cycle gently over time');
+  assert.ok(seenStates.has(STATES.SIT) && seenStates.has(STATES.IDLE), 'Expected randomized sit/stand pattern');
+  assert.ok(seenExpressions.size >= 2, 'Expected expressions to cycle gently over time');
+
+  // Verify periodic thought bubble triggers and clears after ~5.5s
+  const shown = pet.triggerThought();
+  assert.ok(shown === 'Hello!' || shown === 'Sip some water~');
+  assert.equal(pet.getSnapshot().thought, shown);
+  for (let i = 0; i < 120; i++) {
+    snap = pet.update(0.05, surfaces);
+  }
+  assert.equal(snap.thought, null);
 
   // Disturbing her immediately wakes her up to move away!
   pet.disturb(surfaces);

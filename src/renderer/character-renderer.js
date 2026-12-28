@@ -109,7 +109,12 @@
     const walkCycle = isWalking || isLadderClimb ? Math.sin(time * speedFreq) : 0;
     const stepCycle = isStairsClimb ? Math.sin(time * 7.2) : 0;
     const breathe = isSitting ? Math.sin(time * 2.2) * 1.1 : Math.sin(time * 2.6) * 1.6;
-    const bob = isWalking ? -Math.abs(Math.sin(time * speedFreq)) * 3.8 : isFlying ? Math.sin(time * 6) * 3.5 : breathe * 0.5;
+    const bob = isWalking
+      ? -Math.abs(Math.sin(time * speedFreq)) * 4.4 + Math.cos(time * speedFreq * 2) * 0.8
+      : isFlying
+        ? Math.sin(time * 6) * 3.5
+        : breathe * 0.5;
+    const walkLean = isWalking ? (options.fleeing ? 0.12 : 0.065) : 0;
     const hairSway = isFlying
       ? -15 + Math.sin(time * 9.5) * 7
       : isWalking
@@ -148,6 +153,11 @@
 
     // Flip horizontally to face movement direction
     ctx.scale(facing, 1);
+
+    // Natural subtle forward torso lean when walking or fleeing
+    if (walkLean !== 0) {
+      ctx.rotate(walkLean);
+    }
 
     // Shift origin vertically so y=0 is bottom of feet when standing;
     // when sitting, drop her hips unmistakably low onto the seat!
@@ -280,40 +290,62 @@
         ? Math.sin(time * 5) * 0.18
         : isStairsClimb
           ? stepCycle * 0.5
-          : walkCycle * 0.45;
+          : walkCycle * 0.52;
       const legBaseY = torsoBaseY + 18;
+      const phase = isWalking ? time * speedFreq : 0;
+
+      // Two-segment articulated leg helper (hip -> knee bend -> heel-toe boot!)
+      function drawArticulatedLeg(hipX, swing, fill, sockColor, isFront) {
+        const kneeBend = isWalking
+          ? Math.max(0, Math.sin(phase + (isFront ? 0.7 : Math.PI + 0.7))) * 0.62
+          : isStairsClimb
+            ? Math.max(0, swing) * 0.45
+            : 0;
+        const shoeTilt = isDragged
+          ? (isFront ? 0.25 : 0.35)
+          : isWalking
+            ? -swing * 0.45 - kneeBend * 0.35
+            : swing * 0.3;
+
+        ctx.save();
+        ctx.translate(hipX, legBaseY);
+        ctx.rotate(swing);
+        // Upper thigh segment
+        roundRect(ctx, -6, 0, 12, 13, 5.5);
+        fillStroke(ctx, fill, 2.0);
+        // Knee pivot -> lower calf segment
+        ctx.translate(0, 10);
+        ctx.rotate(kneeBend);
+        roundRect(ctx, -5.8, -1, 11.6, 13, 5);
+        fillStroke(ctx, fill, 1.9);
+        if (sockColor) {
+          roundRect(ctx, -5.8, 3, 11.6, 9, 3);
+          fillStroke(ctx, sockColor, 1.5);
+        }
+        if (isFront && bottomItem.id === 'pajama_pants') {
+          drawStar(ctx, 0, 0, 3.0, '#FFF7D6');
+        }
+        drawShoe(1, 12, shoeTilt);
+        ctx.restore();
+      }
 
       // Back leg
-      ctx.save();
-      ctx.translate(-7, legBaseY);
-      ctx.rotate(-legSwing);
-      const backLegFill = bottomItem.id === 'pleated_skirt' ? SKIN_SHADE : botDark;
-      roundRect(ctx, -6, 0, 12, 22, 5.5);
-      fillStroke(ctx, backLegFill, 2.0);
-      if (bottomItem.id === 'pleated_skirt') {
-        // cozy socks
-        roundRect(ctx, -6, 13, 12, 9, 3);
-        fillStroke(ctx, '#F2EBDD', 1.5);
-      }
-      drawShoe(1, 22, isDragged ? 0.35 : -legSwing * 0.35);
-      ctx.restore();
+      drawArticulatedLeg(
+        -6,
+        -legSwing,
+        bottomItem.id === 'pleated_skirt' ? SKIN_SHADE : botDark,
+        bottomItem.id === 'pleated_skirt' ? '#F2EBDD' : null,
+        false
+      );
 
       // Front leg
-      ctx.save();
-      ctx.translate(7, legBaseY);
-      ctx.rotate(legSwing);
-      const frontLegFill = bottomItem.id === 'pleated_skirt' ? SKIN : botColor;
-      roundRect(ctx, -6, 0, 12, 22, 5.5);
-      fillStroke(ctx, frontLegFill, 2.0);
-      if (bottomItem.id === 'pleated_skirt') {
-        roundRect(ctx, -6, 13, 12, 9, 3);
-        fillStroke(ctx, '#F5EFE4', 1.5);
-      }
-      if (bottomItem.id === 'pajama_pants') {
-        drawStar(ctx, 0, 9, 3.2, '#FFF7D6');
-      }
-      drawShoe(1, 22, isDragged ? 0.25 : legSwing * 0.3);
-      ctx.restore();
+      drawArticulatedLeg(
+        6,
+        legSwing,
+        bottomItem.id === 'pleated_skirt' ? SKIN : botColor,
+        bottomItem.id === 'pleated_skirt' ? '#F5EFE4' : null,
+        true
+      );
 
       // Pleated skirt overlay
       if (bottomItem.id === 'pleated_skirt') {
@@ -1083,8 +1115,74 @@
     ctx.restore();
   }
 
+  function drawThoughtBubble(ctx, x, y, text, scale, time) {
+    if (!text) return;
+    const s = scale || 1;
+    const floatY = Math.sin((time || 0) * 2.5) * 2.2;
+    ctx.save();
+    ctx.font = `600 ${Math.round(12 * Math.max(0.9, s))}px "Segoe UI", system-ui, sans-serif`;
+    const maxW = 210;
+    const words = String(text).split(/\s+/);
+    const lines = [];
+    let current = '';
+    for (const w of words) {
+      const test = current ? `${current} ${w}` : w;
+      if (ctx.measureText(test).width > maxW && current) {
+        lines.push(current);
+        current = w;
+      } else {
+        current = test;
+      }
+    }
+    if (current) lines.push(current);
+    const lineH = 16;
+    const textW = Math.max(48, ...lines.map((l) => ctx.measureText(l).width));
+    const padX = 12;
+    const padY = 8;
+    const bw = Math.min(maxW + padX * 2, textW + padX * 2);
+    const bh = lines.length * lineH + padY * 2;
+    let bx = x - bw / 2;
+    let by = y - 128 * s - bh + floatY;
+    // Keep bubble comfortably inside screen bounds
+    const vw = ctx.canvas ? ctx.canvas.clientWidth || ctx.canvas.width : 1920;
+    if (bx < 12) bx = 12;
+    if (bx + bw > vw - 12) bx = Math.max(12, vw - 12 - bw);
+    if (by < 10) by = 10;
+
+    // Thought bubble trail dots
+    ctx.fillStyle = 'rgba(255, 251, 245, 0.96)';
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(x + 6, by + bh + 12, 3.2, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(x + 12, by + bh + 6, 4.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Soft rounded cloud bubble
+    roundRect(ctx, bx, by, bw, bh, 14);
+    ctx.fillStyle = 'rgba(255, 251, 245, 0.97)';
+    ctx.fill();
+    ctx.strokeStyle = OUTLINE;
+    ctx.lineWidth = 1.9;
+    ctx.stroke();
+
+    // Message text
+    ctx.fillStyle = '#4A352A';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    lines.forEach((line, idx) => {
+      ctx.fillText(line, bx + bw / 2, by + padY + idx * lineH + lineH / 2);
+    });
+    ctx.restore();
+  }
+
   return {
     drawCharacter,
     drawClimbStructure,
+    drawThoughtBubble,
   };
 });

@@ -21,7 +21,15 @@ const DEFAULT_BENCHES_PATH = path.join(RESOURCE_ROOT, 'wardrobe', 'benches.json'
 const SCANNER_SCRIPT = path.join(RESOURCE_ROOT, 'src', 'main', 'window-scanner.ps1');
 
 const SMOKE_TEST = process.argv.includes('--smoke-test');
-const ALLOWED_COMMANDS = new Set(['disturb', 'sit-corner', 'sit-window', 'sit-bench', 'walk']);
+const ALLOWED_COMMANDS = new Set(['disturb', 'sit-corner', 'sit-window', 'sit-bench', 'walk', 'show-thought']);
+const DEFAULT_MESSAGES = [
+  'Take a quick sip of water!',
+  'Cozy vibes only...',
+  'Stretch your shoulders for a second~',
+  'You are doing great!',
+  'Blink break? Your eyes will thank you.',
+  'Hmm... nice desktop wallpaper.',
+];
 
 app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
@@ -62,6 +70,9 @@ function loadConfig() {
   benches = Array.isArray(benchFile.benches) ? benchFile.benches : [];
 
   const defaultSettings = {
+    petName: 'Walking Girl',
+    messagesEnabled: true,
+    messages: DEFAULT_MESSAGES.slice(),
     scale: 1.0,
     perchOnWindows: false,
     desktopOnly: true,
@@ -76,6 +87,15 @@ function loadConfig() {
   const saved = readJsonSafe(getSettingsPath(), null);
   if (saved && typeof saved === 'object') {
     settings = {
+      petName:
+        typeof saved.petName === 'string' && saved.petName.trim()
+          ? saved.petName.trim().slice(0, 32)
+          : 'Walking Girl',
+      messagesEnabled:
+        typeof saved.messagesEnabled === 'boolean' ? saved.messagesEnabled : true,
+      messages: Array.isArray(saved.messages)
+        ? saved.messages.map((m) => String(m).trim()).filter(Boolean).slice(0, 50)
+        : DEFAULT_MESSAGES.slice(),
       scale:
         Number.isFinite(saved.scale)
           ? Math.max(0.65, Math.min(1.6, saved.scale))
@@ -216,11 +236,13 @@ function applyDesktopOnlyMode() {
 }
 
 function buildContextMenu() {
+  const petLabel = (settings && settings.petName) || 'Walking Girl';
   return Menu.buildFromTemplate([
-    { label: 'Walking Girl — Desktop Pet', enabled: false },
+    { label: `${petLabel} — Desktop Pet`, enabled: false },
     { type: 'separator' },
     { label: 'Open Wardrobe Customizer...', click: () => openWardrobeWindow() },
     { type: 'separator' },
+    { label: 'Show Thought Bubble', click: () => sendCommand('show-thought') },
     { label: 'Disturb Her!', click: () => sendCommand('disturb') },
     { label: 'Sit on a Screen Corner', click: () => sendCommand('sit-corner') },
     { label: 'Sit on an App Window', click: () => sendCommand('sit-window') },
@@ -228,7 +250,7 @@ function buildContextMenu() {
     { label: 'Walk Around', click: () => sendCommand('walk') },
     { type: 'separator' },
     {
-      label: 'Stay Seated Unless Disturbed',
+      label: 'Stay at Spot (Sit/Stand Pattern)',
       type: 'checkbox',
       checked: settings.staySeated,
       click: (item) => {
@@ -511,6 +533,20 @@ function registerIpc() {
 
   ipcMain.handle('pet:save-settings', (_event, patch) => {
     if (patch && typeof patch === 'object') {
+      if (typeof patch.petName === 'string') {
+        const cleaned = patch.petName.trim().slice(0, 32);
+        settings.petName = cleaned || 'Walking Girl';
+        if (tray) tray.setToolTip(`${settings.petName} — Desktop Pet`);
+      }
+      if (typeof patch.messagesEnabled === 'boolean') {
+        settings.messagesEnabled = patch.messagesEnabled;
+      }
+      if (Array.isArray(patch.messages)) {
+        settings.messages = patch.messages
+          .map((m) => String(m).trim().slice(0, 120))
+          .filter(Boolean)
+          .slice(0, 50);
+      }
       if (Number.isFinite(patch.scale)) {
         settings.scale = Math.max(0.65, Math.min(1.6, patch.scale));
       }

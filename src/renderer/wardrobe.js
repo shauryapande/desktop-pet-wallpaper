@@ -13,6 +13,11 @@
   const toggleClimbStructures = document.getElementById('toggle-climb-structures');
   const toggleStartup = document.getElementById('toggle-startup');
   const expressionSelect = document.getElementById('expression-select');
+  const petHeading = document.getElementById('pet-heading');
+  const petNameInput = document.getElementById('pet-name-input');
+  const toggleMessages = document.getElementById('toggle-messages');
+  const messagesInput = document.getElementById('messages-input');
+  const btnShowThought = document.getElementById('btn-show-thought');
 
   const SLOT_LABELS = {
     top_outfit: 'Top Outfit',
@@ -125,6 +130,14 @@
     scaleValue.textContent = `${(settings.scale || 1).toFixed(2)}x`;
     if (toggleStaySeated) toggleStaySeated.checked = settings.staySeated !== false;
     if (toggleDesktopOnly) toggleDesktopOnly.checked = settings.desktopOnly !== false;
+    if (petHeading) petHeading.textContent = settings.petName || 'Walking Girl';
+    if (petNameInput && document.activeElement !== petNameInput) {
+      petNameInput.value = settings.petName || 'Walking Girl';
+    }
+    if (toggleMessages) toggleMessages.checked = settings.messagesEnabled !== false;
+    if (messagesInput && document.activeElement !== messagesInput) {
+      messagesInput.value = Array.isArray(settings.messages) ? settings.messages.join('\n') : '';
+    }
     toggleWindows.checked = Boolean(settings.perchOnWindows);
     toggleBenches.checked = Boolean(settings.showBenchMarkers);
     if (toggleSound) toggleSound.checked = settings.soundEnabled !== false;
@@ -191,6 +204,37 @@
     scaleValue.textContent = `${val.toFixed(2)}x`;
     savePatchDebounced({ scale: val }, false);
   });
+
+  if (petNameInput) {
+    petNameInput.addEventListener('input', () => {
+      const name = petNameInput.value.trim().slice(0, 32) || 'Walking Girl';
+      if (petHeading) petHeading.textContent = name;
+      savePatchDebounced({ petName: name }, false);
+    });
+  }
+
+  if (toggleMessages) {
+    toggleMessages.addEventListener('change', () => {
+      savePatchDebounced({ messagesEnabled: toggleMessages.checked }, true);
+    });
+  }
+
+  if (messagesInput) {
+    messagesInput.addEventListener('input', () => {
+      const lines = messagesInput.value
+        .split('\n')
+        .map((l) => l.trim())
+        .filter(Boolean)
+        .slice(0, 50);
+      savePatchDebounced({ messages: lines }, false);
+    });
+  }
+
+  if (btnShowThought) {
+    btnShowThought.addEventListener('click', () => {
+      api.sendCommand('show-thought');
+    });
+  }
 
   if (toggleStaySeated) {
     toggleStaySeated.addEventListener('change', () => {

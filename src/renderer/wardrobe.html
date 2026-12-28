@@ -10,7 +10,7 @@
   <div class="app">
     <header class="header">
       <div>
-        <h1>Walking Girl</h1>
+        <h1 id="pet-heading">Walking Girl</h1>
         <p class="subtitle">Modular mix-and-match wardrobe &amp; behavior</p>
       </div>
       <div class="pose-tabs" id="pose-tabs">
@@ -51,6 +51,23 @@
     </section>
 
     <section class="controls">
+      <h2>Name &amp; Random Thoughts</h2>
+      <div class="behavior-row">
+        <label for="pet-name-input">Character Name</label>
+        <input id="pet-name-input" type="text" maxlength="32" placeholder="Walking Girl" style="padding:6px 9px;border-radius:8px;border:1px solid #DCCDB8;background:#FAF5EE;color:#4A352A;font-size:12.5px;" />
+      </div>
+      <label class="toggle">
+        <input id="toggle-messages" type="checkbox" checked />
+        <span>Show random thought messages every few minutes</span>
+      </label>
+      <div class="behavior-row">
+        <label for="messages-input">Custom Messages (one per line)</label>
+        <textarea id="messages-input" rows="4" style="padding:6px 9px;border-radius:8px;border:1px solid #DCCDB8;background:#FAF5EE;color:#4A352A;font-size:12px;resize:vertical;font-family:inherit;"></textarea>
+      </div>
+      <button id="btn-show-thought" class="btn secondary">Preview Thought Bubble Now</button>
+    </section>
+
+    <section class="controls">
       <h2>Desktop Behavior</h2>
       <div class="behavior-row">
         <label for="scale-range">Character Size: <span id="scale-value">1.0x</span></label>
@@ -58,7 +75,7 @@
       </div>
       <label class="toggle">
         <input id="toggle-stay-seated" type="checkbox" checked />
-        <span>Stay seated unless disturbed</span>
+        <span>Stay at spot (sit/stand pattern) unless disturbed</span>
       </label>
       <label class="toggle">
         <input id="toggle-desktop-only" type="checkbox" checked />

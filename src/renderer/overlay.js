@@ -55,6 +55,8 @@
     walkSpeed: 96,
     fleeSpeed: 195,
     staySeated: settings.staySeated !== false,
+    messagesEnabled: settings.messagesEnabled !== false,
+    messages: Array.isArray(settings.messages) ? settings.messages : [],
   });
 
   // Start by climbing autonomously to an upper perch/corner so roaming feels lively right away!
@@ -239,6 +241,8 @@
     if (next.settings) {
       settings = next.settings;
       pet.staySeated = settings.staySeated !== false;
+      pet.messagesEnabled = settings.messagesEnabled !== false;
+      pet.messages = Array.isArray(settings.messages) ? settings.messages : [];
     }
     if (Array.isArray(next.benches)) benches = next.benches;
     if (next.workArea) workArea = next.workArea;
@@ -253,6 +257,7 @@
 
   api.onCommand(({ cmd }) => {
     if (cmd === 'disturb') pet.disturb(cachedSurfaces);
+    else if (cmd === 'show-thought') pet.triggerThought();
     else if (cmd === 'sit-corner') pet.commandGoToKind(cachedSurfaces, 'corner', true);
     else if (cmd === 'sit-window') pet.commandGoToKind(cachedSurfaces, 'window', true);
     else if (cmd === 'sit-bench') pet.commandGoToKind(cachedSurfaces, 'bench', true);
@@ -339,6 +344,17 @@
         dragTilt: snap.dragTilt,
         loadout: settings.loadout,
       });
+
+      if (snap.thought && window.CharacterRenderer.drawThoughtBubble) {
+        window.CharacterRenderer.drawThoughtBubble(
+          ctx,
+          snap.x,
+          snap.y,
+          snap.thought,
+          settings.scale || 1,
+          now / 1000
+        );
+      }
     }
 
     requestAnimationFrame(frame);
