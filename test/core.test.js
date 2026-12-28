@@ -232,10 +232,17 @@ test('PetStateMachine keeps disturbed reaction visible while airborne and uses s
   }
 });
 
-test('WardrobeEngine time-of-day outfits and Pomodoro focus reminder work', () => {
-  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 22).top_outfit.id, 'starry_pajama_top');
-  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 10).top_outfit.id, 'oversized_hoodie');
-  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 18).top_outfit.id, 'cable_knit_sweater');
+test('WardrobeEngine seasonal + time-of-day outfits and Pomodoro focus reminder work', () => {
+  // Night always switches to pajamas regardless of season
+  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 22, 11).top_outfit.id, 'starry_pajama_top');
+  // Winter (Dec = 11) daytime: cozy cable-knit sweater
+  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 10, 11).top_outfit.id, 'cable_knit_sweater');
+  // Spring (Apr = 3) daytime: sage oversized hoodie
+  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 10, 3).top_outfit.id, 'oversized_hoodie');
+  // Monsoon / Rainy (Jul = 6) daytime: yellow hooded raincoat
+  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 10, 6).top_outfit.id, 'hooded_raincoat');
+  // Autumn (Oct = 9) daytime: warm knit sweater
+  assert.equal(WardrobeEngine.getTimeOfDayLoadout(manifest, 10, 9).top_outfit.id, 'cable_knit_sweater');
 
   const surfaces = [{ id: 'floor', kind: 'floor', x1: 0, x2: 1280, y: 720 }];
   const pet = new PetStateMachine({ x: 400, y: 720, staySeated: true, pomodoroMinutes: 25, rng: seededRng(4) });

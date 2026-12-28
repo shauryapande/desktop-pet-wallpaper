@@ -853,8 +853,8 @@ if (!singleLock) {
     createOverlayWindow();
     createTray();
     scanOpenWindows();
-    // Battery-friendly 3.5s ping to persistent PowerShell worker
-    scanTimer = setInterval(scanOpenWindows, 3500);
+    // Low-spec friendly 5s ping to persistent PowerShell worker
+    scanTimer = setInterval(scanOpenWindows, 5000);
     // Check time-of-day outfit once per minute when autoTimeOutfit is enabled
     applyTimeOfDayOutfit();
     timeOutfitTimer = setInterval(applyTimeOfDayOutfit, 60000);

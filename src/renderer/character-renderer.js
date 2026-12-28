@@ -381,20 +381,49 @@
       fillStroke(ctx, topColor, 2.3);
     }
 
+    function drawHand(hx, hy, side) {
+      // Cute natural chibi hand (soft palm + tucked thumb + rounded fingers, NOT a plain circle!)
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.scale(side < 0 ? -1 : 1, 1);
+      ctx.fillStyle = SKIN;
+      ctx.strokeStyle = OUTLINE;
+      ctx.lineWidth = 1.65;
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.beginPath();
+      // Wrist right -> thumb outward -> fingertips -> outer palm edge -> wrist left
+      ctx.moveTo(3.2, -1.8);
+      ctx.quadraticCurveTo(5.6, -1.0, 5.2, 1.8);
+      ctx.quadraticCurveTo(4.6, 3.0, 3.2, 2.3);
+      // Soft fingers silhouette
+      ctx.quadraticCurveTo(3.0, 5.8, 1.2, 6.2);
+      ctx.quadraticCurveTo(-0.3, 6.4, -1.2, 5.7);
+      ctx.quadraticCurveTo(-3.2, 5.4, -3.5, 2.6);
+      ctx.quadraticCurveTo(-3.8, -0.4, -2.6, -1.8);
+      ctx.closePath();
+      ctx.fill();
+      ctx.stroke();
+      // Tiny subtle finger separation ticks
+      ctx.lineWidth = 1.05;
+      ctx.beginPath();
+      ctx.moveTo(0.8, 3.2);
+      ctx.lineTo(1.0, 5.8);
+      ctx.moveTo(-1.3, 3.0);
+      ctx.lineTo(-1.3, 5.2);
+      ctx.stroke();
+      ctx.restore();
+    }
+
     function drawArm(side, angle, sleeveLen) {
+      const len = sleeveLen || 22;
       ctx.save();
       ctx.translate(side * 16, torsoBaseY - 8);
       ctx.rotate(angle);
-      roundRect(ctx, -5.5, -2, 11, sleeveLen || 22, 5.5);
+      roundRect(ctx, -5.2, -2, 10.4, len - 1, 5.2);
       fillStroke(ctx, side < 0 ? topDark : topColor, 2.0);
-      // Hand
-      ctx.fillStyle = SKIN;
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 1.8;
-      ctx.beginPath();
-      ctx.arc(0, (sleeveLen || 22) - 1, 4.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      // Cute natural hand at sleeve cuff
+      drawHand(0, len - 2, side);
       ctx.restore();
     }
 
@@ -554,14 +583,8 @@
       fillStroke(ctx, topDark, 2.0);
       roundRect(ctx, -4, torsoBaseY + 1, 22, 10, 5);
       fillStroke(ctx, topColor, 2.0);
-      // tiny cute hands tucked
-      ctx.fillStyle = SKIN;
-      ctx.strokeStyle = OUTLINE;
-      ctx.lineWidth = 1.5;
-      ctx.beginPath();
-      ctx.arc(-5, torsoBaseY + 6, 3.6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      // Cute tucked hand peeking out
+      drawHand(-6.5, torsoBaseY + 5, -1);
     } else if (!isClimbingBackView) {
       drawArm(1, frontArmAngle, topItem.id === 'hooded_raincoat' ? 24 : 21);
     }

@@ -22,7 +22,6 @@
   let hoverLeftEye = false;
   let hoverRightEye = false;
   let hoverLips = false;
-  let lastLipWarningAt = 0;
 
   function localWorkArea() {
     return { x: 0, y: 0, width: window.innerWidth, height: window.innerHeight };
@@ -50,7 +49,8 @@
   }
 
   function resizeCanvas() {
-    const dpr = window.devicePixelRatio || 1;
+    // Cap DPR at 1.5 so high-DPI / basic laptops keep transparent overlay buffers lean
+    const dpr = Math.min(1.5, window.devicePixelRatio || 1);
     canvas.width = Math.round(window.innerWidth * dpr);
     canvas.height = Math.round(window.innerHeight * dpr);
     canvas.style.width = `${window.innerWidth}px`;
@@ -160,11 +160,6 @@
       hoverRightEye = true;
     } else if (Math.hypot(lx - 0.5, ly - (headY + 11.2)) <= 8.5) {
       hoverLips = true;
-      const now = performance.now();
-      if (now - lastLipWarningAt > 3200) {
-        lastLipWarningAt = now;
-        pet.triggerThought("Don't touch please");
-      }
     }
   }
 
@@ -484,9 +479,11 @@
     }
     wasFlyingSound = snap.state === 'fly';
 
+    // Low-spec laptop friendly adaptive frame rate:
+    // ~12 FPS when calm (idle/sit), ~30 FPS when moving/climbing/flying (60 FPS during active dragging/hover)
     const isCalm = snap.state === 'idle' || snap.state === 'sit';
-    const isInteracting = hoverLeftEye || hoverRightEye || hoverLips || editBenchesMode;
-    const minFrameGap = isCalm && !isInteracting ? 54 : 0;
+    const isActivePointer = isDragging || hoverLeftEye || hoverRightEye || hoverLips || editBenchesMode;
+    const minFrameGap = isActivePointer ? 16 : isCalm ? 82 : 32;
     if (now - lastDraw >= minFrameGap) {
       lastDraw = now;
       ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);

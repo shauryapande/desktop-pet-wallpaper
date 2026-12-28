@@ -160,9 +160,12 @@
     return result;
   }
 
-  function getTimeOfDayLoadout(manifest, hour) {
-    const h = Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : new Date().getHours();
-    // Night (21:00–05:59): Sleepy Pajamas
+  function getTimeOfDayLoadout(manifest, hour, month) {
+    const now = new Date();
+    const h = Number.isFinite(hour) ? ((hour % 24) + 24) % 24 : now.getHours();
+    const m = Number.isFinite(month) ? ((month % 12) + 12) % 12 : now.getMonth(); // 0=Jan..11=Dec
+
+    // Night (21:00–05:59): always Sleepy Pajamas
     if (h >= 21 || h < 6) {
       return sanitizeLoadout(manifest, {
         top_outfit: { id: 'starry_pajama_top', color: '#CBBBE0' },
@@ -171,8 +174,13 @@
         scarf_accessory: { id: 'none', color: null },
       });
     }
-    // Morning/Midday (06:00–16:59): Casual Hoodie
-    if (h >= 6 && h < 17) {
+    // Daytime seasonal outfits!
+    // Winter (Dec–Feb): Cozy cable-knit sweater + terracotta scarf + boots
+    if (m === 11 || m === 0 || m === 1) {
+      return buildDefaultLoadout(manifest);
+    }
+    // Spring (Mar–May): Fresh sage oversized hoodie + pleated skirt + sneakers
+    if (m >= 2 && m <= 4) {
       return sanitizeLoadout(manifest, {
         top_outfit: { id: 'oversized_hoodie', color: '#8BA48C' },
         bottoms: { id: 'pleated_skirt', color: '#454246' },
@@ -180,8 +188,22 @@
         scarf_accessory: { id: 'neck_headphones', color: '#5B4F4A' },
       });
     }
-    // Evening (17:00–20:59): Default Cozy Knit
-    return buildDefaultLoadout(manifest);
+    // Monsoon / Rainy season (Jun–Sep): Sunny raincoat + rain boots
+    if (m >= 5 && m <= 8) {
+      return sanitizeLoadout(manifest, {
+        top_outfit: { id: 'hooded_raincoat', color: '#F2C95D' },
+        bottoms: { id: 'dark_leggings', color: '#3F3B3A' },
+        shoes: { id: 'rain_boots', color: '#5E8B8A' },
+        scarf_accessory: { id: 'none', color: null },
+      });
+    }
+    // Autumn (Oct–Nov): Warm dusty-rust knit sweater + boots
+    return sanitizeLoadout(manifest, {
+      top_outfit: { id: 'cable_knit_sweater', color: '#D49A7A' },
+      bottoms: { id: 'dark_leggings', color: '#3F3B3A' },
+      shoes: { id: 'winter_boots', color: '#8B5E3C' },
+      scarf_accessory: { id: 'knit_scarf', color: '#8C4D3B' },
+    });
   }
 
   return {
