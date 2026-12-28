@@ -26,6 +26,10 @@
         "to": "wardrobe"
       },
       {
+        "from": "assets/icon.png",
+        "to": "assets/icon.png"
+      },
+      {
         "from": "src/main/window-scanner.ps1",
         "to": "src/main/window-scanner.ps1"
       }

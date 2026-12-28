@@ -183,9 +183,9 @@
     if (pomodoroSelect && document.activeElement !== pomodoroSelect) {
       pomodoroSelect.value = String(settings.pomodoroMinutes || 0);
     }
-    if (petHeading) petHeading.textContent = settings.petName || 'Walking Girl';
+    if (petHeading) petHeading.textContent = settings.petName || 'Maya';
     if (petNameInput && document.activeElement !== petNameInput) {
-      petNameInput.value = settings.petName || 'Walking Girl';
+      petNameInput.value = settings.petName || 'Maya';
     }
     if (toggleMessages) toggleMessages.checked = settings.messagesEnabled !== false;
     if (messagesInput && document.activeElement !== messagesInput) {
@@ -303,7 +303,7 @@
 
   if (petNameInput) {
     petNameInput.addEventListener('input', () => {
-      const name = petNameInput.value.trim().slice(0, 32) || 'Walking Girl';
+      const name = petNameInput.value.trim().slice(0, 32) || 'Maya';
       if (petHeading) petHeading.textContent = name;
       savePatchDebounced({ petName: name }, false);
     });

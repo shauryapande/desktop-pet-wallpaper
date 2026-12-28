@@ -1,6 +1,7 @@
 (async function () {
   const canvas = document.getElementById('pet-canvas');
   const ctx = canvas.getContext('2d');
+  const micMuteBtn = document.getElementById('mic-mute-btn');
 
   const api = window.desktopPetAPI;
   const initial = await api.getInitialState();
@@ -86,6 +87,42 @@
   let grabOffsetY = 0;
   let movedDuringDrag = false;
   let lastPointerTime = performance.now();
+
+  function syncMicPill() {
+    if (!micMuteBtn) return;
+    const muted = settings.micMuted !== false;
+    const petName = settings.petName || 'Maya';
+    micMuteBtn.classList.toggle('muted', muted);
+    micMuteBtn.classList.toggle('listening', !muted);
+    micMuteBtn.textContent = muted ? `🔇 ${petName} Muted` : `🎙️ ${petName} Listening`;
+    micMuteBtn.title = muted
+      ? `${petName} is muted and not listening. Click to unmute.`
+      : `${petName} mic ready (local voice model not attached yet). Click to mute.`;
+  }
+  syncMicPill();
+
+  if (micMuteBtn) {
+    micMuteBtn.addEventListener('mouseenter', () => {
+      setIgnoreMouse(false);
+    });
+    micMuteBtn.addEventListener('mouseleave', () => {
+      if (!isOverPet && !isDragging && !editBenchesMode) {
+        setIgnoreMouse(true);
+      }
+    });
+    micMuteBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const nextMuted = !(settings.micMuted !== false);
+      settings.micMuted = nextMuted;
+      syncMicPill();
+      api.saveSettings({ micMuted: nextMuted });
+      pet.triggerThought(
+        nextMuted
+          ? 'Muted — not listening.'
+          : `${settings.petName || 'Maya'} ready! (Local voice model coming soon)`
+      );
+    });
+  }
 
   function hitTestPet(mx, my) {
     const snap = pet.getSnapshot();
@@ -342,6 +379,7 @@
       pet.propMode = settings.propMode || 'auto';
       const nextPomo = Number.isFinite(settings.pomodoroMinutes) ? settings.pomodoroMinutes : 0;
       if (nextPomo !== pet.pomodoroMinutes) pet.setPomodoroMinutes(nextPomo);
+      syncMicPill();
     }
     if (Array.isArray(next.benches)) benches = next.benches;
     if (next.workArea) workArea = next.workArea;

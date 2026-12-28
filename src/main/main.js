@@ -80,7 +80,8 @@ function loadConfig() {
   benches = Array.isArray(benchFile.benches) ? benchFile.benches : [];
 
   const defaultSettings = {
-    petName: 'Walking Girl',
+    petName: 'Maya',
+    micMuted: true,
     messagesEnabled: true,
     messages: DEFAULT_MESSAGES.slice(),
     scale: 1.0,
@@ -105,7 +106,9 @@ function loadConfig() {
       petName:
         typeof saved.petName === 'string' && saved.petName.trim()
           ? saved.petName.trim().slice(0, 32)
-          : 'Walking Girl',
+          : 'Maya',
+      micMuted:
+        typeof saved.micMuted === 'boolean' ? saved.micMuted : true,
       messagesEnabled:
         typeof saved.messagesEnabled === 'boolean' ? saved.messagesEnabled : true,
       messages: Array.isArray(saved.messages)
@@ -218,7 +221,10 @@ function sendCommand(cmd, payload) {
 }
 
 function createTrayIcon() {
-  // Tiny cute terracotta-scarf & cream dot 16x16 SVG -> nativeImage
+  const iconPath = path.join(RESOURCE_ROOT, 'assets', 'icon.png');
+  if (fs.existsSync(iconPath)) {
+    return nativeImage.createFromPath(iconPath);
+  }
   const svg = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32">',
     '<circle cx="16" cy="14" r="10" fill="#6F4C3A"/>',
@@ -268,11 +274,21 @@ function applyDesktopOnlyMode() {
 }
 
 function buildContextMenu() {
-  const petLabel = (settings && settings.petName) || 'Walking Girl';
+  const petLabel = (settings && settings.petName) || 'Maya';
   return Menu.buildFromTemplate([
     { label: `${petLabel} — Desktop Pet`, enabled: false },
     { type: 'separator' },
     { label: 'Open Wardrobe Customizer...', click: () => openWardrobeWindow() },
+    {
+      label: settings.micMuted ? 'Unmute Microphone (Listen)' : 'Mute Microphone',
+      type: 'checkbox',
+      checked: settings.micMuted,
+      click: (item) => {
+        settings.micMuted = item.checked;
+        persistSettings();
+        broadcastState();
+      },
+    },
     { type: 'separator' },
     { label: 'Show Thought Bubble', click: () => sendCommand('show-thought') },
     { label: 'Disturb Her!', click: () => sendCommand('disturb') },
@@ -598,8 +614,11 @@ function registerIpc() {
     if (patch && typeof patch === 'object') {
       if (typeof patch.petName === 'string') {
         const cleaned = patch.petName.trim().slice(0, 32);
-        settings.petName = cleaned || 'Walking Girl';
+        settings.petName = cleaned || 'Maya';
         if (tray) tray.setToolTip(`${settings.petName} — Desktop Pet`);
+      }
+      if (typeof patch.micMuted === 'boolean') {
+        settings.micMuted = patch.micMuted;
       }
       if (typeof patch.messagesEnabled === 'boolean') {
         settings.messagesEnabled = patch.messagesEnabled;
